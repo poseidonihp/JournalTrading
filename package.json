@@ -21,7 +21,8 @@
   },
   "pnpm": {
     "overrides": {
-      "fastify": "^5.12.1"
+      "fastify": "^5.12.8",
+      "effect@3": "^3.22.1"
     }
   }
 }

@@ -33,18 +33,50 @@
 
     <div class="uplabel mb-2.5 pl-1">Workspace</div>
     <nav class="flex flex-1 flex-col gap-0.5 overflow-y-auto">
-      @for (item of nav; track item.route) {
-        <a
-          [routerLink]="item.route"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: false }"
-          [class.pointer-events-none]="item.disabled"
-          [class.opacity-50]="item.disabled"
-          (click)="closeSidebar()"
-          class="nav-item"
-        >
-          <span>{{ item.label }}</span>
-        </a>
+      @for (entry of nav; track entry.label) {
+        @if (entry.kind === 'group') {
+          <div class="nav-group" [class.open]="isGroupOpen(entry)">
+            <button
+              type="button"
+              class="nav-item nav-group-toggle"
+              [class.active]="isGroupActive(entry) && !isGroupOpen(entry)"
+              [attr.aria-expanded]="isGroupOpen(entry)"
+              [attr.aria-controls]="entry.id"
+              [attr.data-test]="'action-' + entry.id + '-sidebar'"
+              (click)="toggleGroup(entry)"
+            >
+              <span class="nav-group-label">{{ entry.label }}</span>
+              <lucide-icon [name]="iconChevron" class="h-3.5 w-3.5"></lucide-icon>
+            </button>
+            <div class="nav-sublist" [id]="entry.id" [attr.inert]="isGroupOpen(entry) ? null : ''">
+              <div class="nav-sublist-inner">
+                @for (child of entry.children; track child.route) {
+                  <a
+                    [routerLink]="child.route"
+                    routerLinkActive="active"
+                    [routerLinkActiveOptions]="{ exact: false }"
+                    (click)="closeSidebar()"
+                    class="nav-item nav-subitem"
+                  >
+                    <span>{{ child.label }}</span>
+                  </a>
+                }
+              </div>
+            </div>
+          </div>
+        } @else {
+          <a
+            [routerLink]="entry.route"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: false }"
+            [class.pointer-events-none]="entry.disabled"
+            [class.opacity-50]="entry.disabled"
+            (click)="closeSidebar()"
+            class="nav-item"
+          >
+            <span>{{ entry.label }}</span>
+          </a>
+        }
       }
     </nav>
 

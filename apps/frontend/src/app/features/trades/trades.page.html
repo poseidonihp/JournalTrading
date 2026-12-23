@@ -194,6 +194,35 @@
         </div>
       }
 
+      @if (total() > 0) {
+        <nav class="pager" aria-label="Paginación de trades" data-test="div-pagination-page">
+          <span>{{ pageStart() }}–{{ pageEnd() }} de {{ total() }} trades</span>
+          <div class="pager-controls">
+            <button
+              type="button"
+              class="pill"
+              [disabled]="!hasPrevPage() || loading()"
+              (click)="goToPage(page() - 1)"
+              data-test="action-prevpage-page"
+            >
+              <lucide-icon [name]="iconPrevPage" class="h-3.5 w-3.5"></lucide-icon>
+              Anterior
+            </button>
+            <span aria-live="polite"> Página {{ page() }} de {{ totalPages() }} </span>
+            <button
+              type="button"
+              class="pill"
+              [disabled]="!hasNextPage() || loading()"
+              (click)="goToPage(page() + 1)"
+              data-test="action-nextpage-page"
+            >
+              Siguiente
+              <lucide-icon [name]="iconNextPage" class="h-3.5 w-3.5"></lucide-icon>
+            </button>
+          </div>
+        </nav>
+      }
+
       @if (errorMessage()) {
         <div class="error-banner border-t px-6 py-2 text-xs">{{ errorMessage() }}</div>
       }

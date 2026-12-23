@@ -21,6 +21,7 @@ import {
   type Trade,
   type TradeFilters,
   type TradeListResponse,
+  type TradeListSummary,
   type UpdateTradeDto,
 } from '@journal/shared-types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -39,6 +40,14 @@ export class TradesController {
     @Query(new ZodValidationPipe(TradeFiltersSchema)) filters: TradeFilters,
   ): Promise<TradeListResponse> {
     return this.trades.list(user.id, filters);
+  }
+
+  @Get('summary')
+  summary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(new ZodValidationPipe(TradeFiltersSchema)) filters: TradeFilters,
+  ): Promise<TradeListSummary> {
+    return this.trades.summary(user.id, filters);
   }
 
   @Get('export.csv')

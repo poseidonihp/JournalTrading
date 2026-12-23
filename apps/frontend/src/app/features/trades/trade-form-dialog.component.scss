@@ -14,6 +14,21 @@
 .stats > div:last-child {
   border-right: none;
 }
+.stat-value.muted {
+  color: var(--qp-mute);
+}
+.stat-value.positive {
+  color: var(--qp-sage);
+}
+.stat-value.negative {
+  color: var(--qp-clay);
+}
+.type-dot {
+  border-color: var(--qp-line);
+}
+.check-label {
+  color: var(--qp-ink-soft);
+}
 .dropzone {
   border: 1px dashed var(--qp-line-strong);
   background: var(--qp-bg);
@@ -25,10 +40,15 @@
   gap: 8px;
   color: var(--qp-mute);
   font-size: 12px;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 .dropzone:hover {
   border-color: var(--qp-ink);
+}
+.dropzone-hint {
+  color: var(--qp-mute-2);
 }
 .media-tile {
   position: relative;
@@ -55,6 +75,9 @@
 .media-tile:hover .media-remove {
   display: grid;
 }
+.media-placeholder {
+  color: var(--qp-mute);
+}
 .form-section {
   display: flex;
   align-items: baseline;
@@ -62,6 +85,10 @@
   gap: 10px;
   padding-top: 14px;
   border-top: 1px solid var(--qp-line);
+}
+.form-section-toggle {
+  align-items: center;
+  cursor: pointer;
 }
 .form-section-hint {
   font-size: 11px;

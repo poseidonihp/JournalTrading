@@ -9,13 +9,24 @@ import type {
   Trade,
   TradeFilters,
   TradeListResponse,
+  TradeListSummary,
   TradeMedia,
+  TradeSort,
   UpdateTradeDto,
 } from '@journal/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LocalDiskDriver } from '../../storage/local-disk.driver';
+import { summarizeTrades } from './trades.summary';
 
 const DEFAULT_COMMISSION = '0';
+
+// Desempates por fecha e id para que la paginación sea estable.
+const orderBySort: Record<TradeSort, Prisma.TradeOrderByWithRelationInput[]> = {
+  recent: [{ enteredAt: 'desc' }, { id: 'desc' }],
+  oldest: [{ enteredAt: 'asc' }, { id: 'asc' }],
+  best: [{ net: 'desc' }, { enteredAt: 'desc' }, { id: 'desc' }],
+  worst: [{ net: 'asc' }, { enteredAt: 'desc' }, { id: 'desc' }],
+};
 
 type PrismaTradeWithRelations = PrismaTrade & {
   instrument: { symbol: string };
@@ -46,18 +57,33 @@ export class TradesService {
       this.prisma.trade.findMany({
         where,
         include: TRADE_INCLUDE,
-        orderBy: [{ enteredAt: 'desc' }, { id: 'desc' }],
+        orderBy: orderBySort[filters.sort],
         skip: (filters.page - 1) * filters.pageSize,
         take: filters.pageSize,
       }),
       this.prisma.trade.count({ where }),
     ]);
     return {
-      items: items.map((t) => this._toDto(t)),
+      items: items.map(t => this._toDto(t)),
       total,
       page: filters.page,
       pageSize: filters.pageSize,
     };
+  }
+
+  /**
+   * Agregados del conjunto filtrado completo, con el mismo `where` que listado y CSV.
+   * Ignora `page`, `pageSize` y `sort`.
+   * @param {string} userId - Dueño de los trades
+   * @param {TradeFilters} filters - Filtros del listado
+   * @returns {Promise<TradeListSummary>}
+   */
+  async summary(userId: string, filters: TradeFilters): Promise<TradeListSummary> {
+    const rows = await this.prisma.trade.findMany({
+      where: this._buildWhere(userId, filters),
+      select: { enteredAt: true, net: true, pointsTotal: true },
+    });
+    return summarizeTrades(rows);
   }
 
   async findById(userId: string, id: string): Promise<Trade> {
@@ -76,7 +102,7 @@ export class TradesService {
       include: TRADE_INCLUDE,
       orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }],
     });
-    return rows.map((t) => this._toDto(t));
+    return rows.map(t => this._toDto(t));
   }
 
   // ------------------------------------------------------------------
@@ -233,7 +259,7 @@ export class TradesService {
     if (filters.exitReason) where.exitReason = filters.exitReason;
 
     if (filters.month) {
-      const [y, m] = filters.month.split('-').map((s) => Number(s));
+      const [y, m] = filters.month.split('-').map(s => Number(s));
       const start = new Date(Date.UTC(y, m - 1, 1));
       const end = new Date(Date.UTC(y, m, 1));
       where.enteredAt = { gte: start, lt: end };
@@ -322,7 +348,7 @@ export class TradesService {
       source: t.source,
       createdAt: t.createdAt.toISOString(),
       updatedAt: t.updatedAt.toISOString(),
-      media: t.media.map((m) => this._mediaToDto(m)),
+      media: t.media.map(m => this._mediaToDto(m)),
     };
   }
 

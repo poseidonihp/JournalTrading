@@ -80,8 +80,7 @@
         <span class="uplabel">Tipo de trade</span>
         <div class="flex items-center gap-2">
           <span
-            class="inline-block h-3 w-3 rounded-full border"
-            style="border-color: var(--qp-line)"
+            class="type-dot inline-block h-3 w-3 rounded-full border"
             [style.background]="selectedTradeTypeColor()"
             aria-hidden="true"
           ></span>
@@ -111,84 +110,93 @@
         </select>
       </label>
 
-      <div class="form-section md:col-span-2">
+      <label class="form-section form-section-toggle md:col-span-2">
+        <input
+          type="checkbox"
+          [checked]="priceDataEnabled()"
+          (change)="togglePriceData()"
+          class="check"
+          data-test="checkbox-pricedata-modal"
+        />
         <span class="uplabel">Precios y excursión</span>
-        <span class="form-section-hint">Opcional — habilita R-múltiplo y análisis de MAE/MFE</span>
-      </div>
+        <span class="form-section-hint">Entrada, salida, stop/target planeado y MAE/MFE</span>
+      </label>
 
-      <journal-field label="Precio de entrada">
-        <input
-          type="number"
-          step="0.01"
-          formControlName="entryPrice"
-          class="field-input"
-          placeholder="Opcional"
-          data-test="input-entryprice-modal"
-          aria-label="Precio de entrada"
-        />
-      </journal-field>
+      @if (priceDataEnabled()) {
+        <journal-field label="Precio de entrada">
+          <input
+            type="number"
+            step="0.01"
+            formControlName="entryPrice"
+            class="field-input"
+            placeholder="Opcional"
+            data-test="input-entryprice-modal"
+            aria-label="Precio de entrada"
+          />
+        </journal-field>
 
-      <journal-field label="Precio de salida">
-        <input
-          type="number"
-          step="0.01"
-          formControlName="exitPrice"
-          class="field-input"
-          placeholder="Opcional"
-          data-test="input-exitprice-modal"
-          aria-label="Precio de salida"
-        />
-      </journal-field>
+        <journal-field label="Precio de salida">
+          <input
+            type="number"
+            step="0.01"
+            formControlName="exitPrice"
+            class="field-input"
+            placeholder="Opcional"
+            data-test="input-exitprice-modal"
+            aria-label="Precio de salida"
+          />
+        </journal-field>
 
-      <journal-field label="Stop planeado (precio)">
-        <input
-          type="number"
-          step="0.01"
-          formControlName="plannedStop"
-          class="field-input"
-          placeholder="Opcional"
-          data-test="input-plannedstop-modal"
-          aria-label="Stop planeado (precio)"
-        />
-      </journal-field>
+        <journal-field label="Stop planeado (precio)">
+          <input
+            type="number"
+            step="0.01"
+            formControlName="plannedStop"
+            class="field-input"
+            placeholder="Opcional"
+            data-test="input-plannedstop-modal"
+            aria-label="Stop planeado (precio)"
+          />
+        </journal-field>
 
-      <journal-field label="Target planeado (precio)">
-        <input
-          type="number"
-          step="0.01"
-          formControlName="plannedTarget"
-          class="field-input"
-          placeholder="Opcional"
-          data-test="input-plannedtarget-modal"
-          aria-label="Target planeado (precio)"
-        />
-      </journal-field>
+        <journal-field label="Target planeado (precio)">
+          <input
+            type="number"
+            step="0.01"
+            formControlName="plannedTarget"
+            class="field-input"
+            placeholder="Opcional"
+            data-test="input-plannedtarget-modal"
+            aria-label="Target planeado (precio)"
+          />
+        </journal-field>
 
-      <journal-field label="MAE — puntos en contra">
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          formControlName="mae"
-          class="field-input"
-          placeholder="Máxima pérdida flotante"
-          data-test="input-mae-modal"
-          aria-label="MAE — puntos en contra"
-        />
-      </journal-field>
+        <journal-field label="MAE — puntos en contra">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            formControlName="mae"
+            class="field-input"
+            placeholder="Máxima pérdida flotante"
+            data-test="input-mae-modal"
+            aria-label="MAE — puntos en contra"
+          />
+        </journal-field>
 
-      <journal-field label="MFE — puntos a favor">
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          formControlName="mfe"
-          class="field-input"
-          placeholder="Máxima ganancia flotante"
-          data-test="input-mfe-modal"
-          aria-label="MFE — puntos a favor"
-        />
-      </journal-field>
+        <journal-field label="MFE — puntos a favor">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            formControlName="mfe"
+            class="field-input"
+            placeholder="Máxima ganancia flotante"
+            data-test="input-mfe-modal"
+            aria-label="MFE — puntos a favor"
+          />
+        </journal-field>
+      }
 
       <journal-field label="Comisión total (USD)">
         <input
@@ -208,9 +216,7 @@
           (change)="toggleNetOverride()"
           class="check"
         />
-        <span class="text-[12px]" style="color: var(--qp-ink-soft)">
-          Override manual del neto
-        </span>
+        <span class="check-label text-[12px]">Override manual del neto</span>
       </label>
 
       @if (netOverrideEnabled()) {
@@ -254,16 +260,11 @@
       </div>
       <div>
         <span class="uplabel">Comisión</span>
-        <span class="stat-value" style="color: var(--qp-mute)">
-          −{{ formatUsd(calcCommission()) }}
-        </span>
+        <span class="stat-value muted">−{{ formatUsd(calcCommission()) }}</span>
       </div>
       <div>
         <span class="uplabel">Neto</span>
-        <span
-          class="stat-value"
-          [style.color]="calcNet() >= 0 ? 'var(--qp-sage)' : 'var(--qp-clay)'"
-        >
+        <span class="stat-value" [class.positive]="calcNet() >= 0" [class.negative]="calcNet() < 0">
           {{ calcNet() >= 0 ? '+' : '−' }}{{ formatUsd(absNet()) }}
         </span>
       </div>
@@ -282,10 +283,7 @@
                   alt="Adjunto"
                 />
               } @else {
-                <div
-                  class="grid h-full w-full place-items-center text-xs"
-                  style="color: var(--qp-mute)"
-                >
+                <div class="media-placeholder grid h-full w-full place-items-center text-xs">
                   🎬 video
                 </div>
               }
@@ -323,7 +321,7 @@
           />
           Selecciona archivos
         </label>
-        <p style="color: var(--qp-mute-2)">JPEG/PNG/WEBP/MP4 — se subirán al guardar</p>
+        <p class="dropzone-hint">JPEG/PNG/WEBP/MP4 — se subirán al guardar</p>
       </div>
 
       @if (pending().length > 0) {
@@ -333,10 +331,7 @@
               @if (p.kind === 'IMAGE') {
                 <img [src]="p.previewUrl" class="h-full w-full object-cover" alt="Preview" />
               } @else {
-                <div
-                  class="grid h-full w-full place-items-center text-xs"
-                  style="color: var(--qp-mute)"
-                >
+                <div class="media-placeholder grid h-full w-full place-items-center text-xs">
                   🎬 {{ p.file.name }}
                 </div>
               }

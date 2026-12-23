@@ -1,7 +1,11 @@
 import { Injectable, inject } from '@angular/core';
-import * as forge from 'node-forge';
 import type { PublicKeyResponse } from '@journal/shared-types';
 import { ApiClient } from '../http/api.client';
+
+// Debe coincidir con privateDecrypt del backend: OAEP y MGF1 con SHA-256.
+const rsaOaepParams: RsaHashedImportParams = { name: 'RSA-OAEP', hash: 'SHA-256' };
+// Cabecera, pie y espacios del PEM SPKI; el resto es DER en base64.
+const pemArmorPattern = /-----(?:BEGIN|END) PUBLIC KEY-----|\s/g;
 
 /**
  * Cifra el password con la clave pública RSA del backend antes de enviarlo.
@@ -12,22 +16,38 @@ import { ApiClient } from '../http/api.client';
 @Injectable({ providedIn: 'root' })
 export class PasswordCryptoService {
   private readonly api = inject(ApiClient);
-  private publicKey: forge.pki.rsa.PublicKey | null = null;
+  private publicKey: CryptoKey | null = null;
 
   /** Cifra un password con RSA-OAEP (SHA-256) y devuelve base64. */
   async encrypt(password: string): Promise<string> {
-    const key = await this.getPublicKey();
-    const cipher = key.encrypt(forge.util.encodeUtf8(password), 'RSA-OAEP', {
-      md: forge.md.sha256.create(),
-      mgf1: { md: forge.md.sha256.create() },
-    });
-    return forge.util.encode64(cipher);
+    const key = await this._getPublicKey();
+    const cipher = await crypto.subtle.encrypt(
+      rsaOaepParams,
+      key,
+      new TextEncoder().encode(password),
+    );
+    return bytesToBase64(new Uint8Array(cipher));
   }
 
-  private async getPublicKey(): Promise<forge.pki.rsa.PublicKey> {
+  private async _getPublicKey(): Promise<CryptoKey> {
     if (this.publicKey) return this.publicKey;
     const res = await this.api.get<PublicKeyResponse>('auth/public-key');
-    this.publicKey = forge.pki.publicKeyFromPem(res.publicKey) as forge.pki.rsa.PublicKey;
+    this.publicKey = await crypto.subtle.importKey(
+      'spki',
+      pemToDer(res.publicKey),
+      rsaOaepParams,
+      false,
+      ['encrypt'],
+    );
     return this.publicKey;
   }
+}
+
+/** Extrae los bytes DER de una clave pública PEM SPKI. */
+function pemToDer(pem: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(pem.replace(pemArmorPattern, '')), char => char.charCodeAt(0));
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
 }

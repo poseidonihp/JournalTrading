@@ -9,11 +9,18 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LucideAngularModule, Plus, Download, Sparkles, Upload } from 'lucide-angular';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  LucideAngularModule,
+  Plus,
+  Sparkles,
+  Upload,
+} from 'lucide-angular';
 import { ImportDialogComponent } from '../imports/import-dialog.component';
 import {
   breakEvenPointsThreshold,
-  classifyTradeResult,
   enumLabels,
   type Trade,
   type TradeMedia,
@@ -68,6 +75,8 @@ export class TradesPage {
   protected readonly iconDownload = Download;
   protected readonly iconSparkles = Sparkles;
   protected readonly iconUpload = Upload;
+  protected readonly iconPrevPage = ChevronLeft;
+  protected readonly iconNextPage = ChevronRight;
   protected readonly formatUsd = formatUsd;
   protected readonly formatDate = formatDate;
   protected readonly formatTime = formatTime;
@@ -95,6 +104,14 @@ export class TradesPage {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly rows = this.trades.sortedItems;
+  protected readonly summary = this.trades.summary;
+  protected readonly total = this.trades.total;
+  protected readonly page = this.trades.page;
+  protected readonly totalPages = this.trades.totalPages;
+  protected readonly pageStart = this.trades.pageStart;
+  protected readonly pageEnd = this.trades.pageEnd;
+  protected readonly hasPrevPage = this.trades.hasPrevPage;
+  protected readonly hasNextPage = this.trades.hasNextPage;
   protected readonly density = this.trades.density;
   protected readonly loading = this.trades.loading;
   protected readonly errorMessage = this.trades.error;
@@ -104,18 +121,18 @@ export class TradesPage {
     if (!id) {
       return null;
     }
-    return this.rows().find((r) => r.id === id) ?? null;
+    return this.rows().find(r => r.id === id) ?? null;
   });
 
   protected readonly viewerOpen = signal(false);
   protected readonly viewerIndex = signal(0);
 
   private readonly selectedImages = computed<TradeMedia[]>(() =>
-    (this.selected()?.media ?? []).filter((m) => m.kind === 'IMAGE'),
+    (this.selected()?.media ?? []).filter(m => m.kind === 'IMAGE'),
   );
 
   protected readonly viewerImages = computed<ViewerImage[]>(() =>
-    this.selectedImages().map((m) => ({ url: m.url, alt: 'Adjunto' })),
+    this.selectedImages().map(m => ({ url: m.url, alt: 'Adjunto' })),
   );
 
   protected readonly viewerCaption = computed(() => {
@@ -133,7 +150,7 @@ export class TradesPage {
     if (id === null) {
       return -1;
     }
-    return this.rows().findIndex((r) => r.id === id);
+    return this.rows().findIndex(r => r.id === id);
   });
 
   protected readonly hasPrevTrade = computed(() => this.selectedIndex() > 0);
@@ -143,46 +160,23 @@ export class TradesPage {
     return index >= 0 && index < this.rows().length - 1;
   });
 
-  protected readonly netSum = computed(() =>
-    this.rows().reduce((acc, r) => acc + Number(r.net), 0),
-  );
+  // Los KPIs salen del resumen del filtro completo, no de la página visible.
+  protected readonly netSum = computed(() => Number(this.summary().netTotal));
 
   protected readonly isNetSumPositive = computed(() => this.netSum() >= 0);
 
-  protected readonly tradeCount = computed(() => this.rows().length);
+  protected readonly tradeCount = computed(() => this.summary().trades);
 
   protected readonly kpiCounts = computed<KpiCounts>(() => {
-    const rs = this.rows();
-    let winners = 0;
-    let losers = 0;
-    let breakEven = 0;
-    let best = 0;
-    let worst = 0;
-    let sumW = 0;
-    let sumL = 0;
-    for (const r of rs) {
-      const n = Number(r.net);
-      const result = classifyTradeResult(Number(r.pointsTotal));
-      if (result === 'WIN') {
-        winners += 1;
-        sumW += n;
-        best = Math.max(best, n);
-      } else if (result === 'LOSS') {
-        losers += 1;
-        sumL += n;
-        worst = Math.min(worst, n);
-      } else {
-        breakEven += 1;
-      }
-    }
+    const summary = this.summary();
     return {
-      winners,
-      losers,
-      breakEven,
-      best,
-      worst,
-      avgWinner: winners > 0 ? sumW / winners : 0,
-      avgLoser: losers > 0 ? sumL / losers : 0,
+      winners: summary.winners,
+      losers: summary.losers,
+      breakEven: summary.breakEven,
+      best: Number(summary.bestNet),
+      worst: Number(summary.worstNet),
+      avgWinner: summary.winners > 0 ? Number(summary.winnersNet) / summary.winners : 0,
+      avgLoser: summary.losers > 0 ? Number(summary.losersNet) / summary.losers : 0,
     };
   });
 
@@ -215,43 +209,22 @@ export class TradesPage {
     return (winners / decided) * avgWinner - (losers / decided) * Math.abs(avgLoser);
   });
 
-  protected readonly activeDays = computed(() => {
-    const set = new Set<string>();
-    for (const r of this.rows()) {
-      set.add(r.enteredAt.slice(0, 10));
-    }
-    return set.size;
-  });
+  protected readonly activeDays = computed(() => this.summary().activeDays);
 
   protected readonly rangeLabel = computed(() => {
-    const rs = this.rows();
-    if (rs.length === 0) {
+    const { firstEnteredAt, lastEnteredAt } = this.summary();
+    if (firstEnteredAt === null || lastEnteredAt === null) {
       return 'Sin trades';
     }
-    const dates = rs.map((r) => r.enteredAt).sort((a, b) => a.localeCompare(b));
-    const first = dates.at(0);
-    const last = dates.at(-1);
-    if (!first || !last) {
-      return 'Sin trades';
-    }
-    return `${formatDate(first)} — ${formatDate(last)}`;
+    return `${formatDate(firstEnteredAt)} — ${formatDate(lastEnteredAt)}`;
   });
 
   protected readonly lastImport = computed(() => 'unos minutos');
 
+  /** Neto acumulado por día operado; con menos de dos puntos dibuja una línea plana. */
   protected readonly equityCurve = computed(() => {
-    const rs = this.rows();
-    if (rs.length === 0) {
-      return [0, 0];
-    }
-    const chronological = [...rs].sort((a, b) => a.enteredAt.localeCompare(b.enteredAt));
-    const curve: number[] = [0];
-    let acc = 0;
-    for (const r of chronological) {
-      acc += Number(r.net);
-      curve.push(acc);
-    }
-    return curve;
+    const curve = this.summary().equityCurve.map(Number);
+    return curve.length < 2 ? [0, 0] : curve;
   });
 
   protected readonly sparkLine = computed(() => this.computeSparkPoints().pts);
@@ -333,7 +306,7 @@ export class TradesPage {
   }
 
   protected firstImage(row: Trade): TradeMedia | null {
-    return row.media.find((m) => m.kind === 'IMAGE') ?? null;
+    return row.media.find(m => m.kind === 'IMAGE') ?? null;
   }
 
   protected isRowNetPositive(row: Trade): boolean {
@@ -373,13 +346,19 @@ export class TradesPage {
   }
 
   openViewer(mediaId: string): void {
-    const index = this.selectedImages().findIndex((m) => m.id === mediaId);
+    const index = this.selectedImages().findIndex(m => m.id === mediaId);
     this.viewerIndex.set(Math.max(index, 0));
     this.viewerOpen.set(true);
   }
 
   closeViewer(): void {
     this.viewerOpen.set(false);
+  }
+
+  /** Cambia de página y cierra el detalle, cuyo trade ya no estará en la lista. */
+  goToPage(page: number): void {
+    this.closeDetail();
+    void this.trades.goToPage(page);
   }
 
   showPrevTrade(): void {
@@ -422,7 +401,7 @@ export class TradesPage {
         disableClose: true,
       },
     );
-    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
+    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(result => {
       if (result) {
         this.selectedId.set(result.id);
       }

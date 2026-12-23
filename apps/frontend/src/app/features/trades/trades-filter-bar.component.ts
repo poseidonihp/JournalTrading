@@ -1,19 +1,11 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
-import {
-  EmotionEnum,
-  ExitReasonEnum,
-  TradeDirectionEnum,
-  enumLabels,
-} from '@journal/shared-types';
+import { EmotionEnum, ExitReasonEnum, TradeDirectionEnum, enumLabels } from '@journal/shared-types';
 import { InstrumentsStore } from '../../core/instruments/instruments.store';
 import { TradeTypesStore } from '../../core/trade-types/trade-types.store';
 import { InsightsStore } from '../dashboard/insights.store';
-import {
-  MonthPickerComponent,
-  type IMonthSelection,
-} from '../../shared/ui/month-picker.component';
+import { MonthPickerComponent, type IMonthSelection } from '../../shared/ui/month-picker.component';
 import { monthKey, parseMonthKey, yearFromIso, yearRange } from '../../shared/months';
 import {
   TRADE_DENSITIES,
@@ -97,6 +89,7 @@ export class TradesFilterBarComponent implements OnInit {
     const v = this.pickValue(event);
     if ((TRADE_SORTS as readonly string[]).includes(v)) {
       this.store.setSort(v as TradeSort);
+      void this.store.loadPage();
     }
   }
 

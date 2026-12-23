@@ -48,6 +48,16 @@ export interface TradeFormDialogData {
 /** Nombre de archivo con extensión: `captura.png`. Anclado al final y sin cuantificadores anidados. */
 const extensionPattern = /\.[a-z0-9]+$/i;
 
+/** Campos opcionales de precio y excursión que se ocultan tras su check. */
+const priceDataFields = [
+  'entryPrice',
+  'exitPrice',
+  'plannedStop',
+  'plannedTarget',
+  'mae',
+  'mfe',
+] as const;
+
 interface PendingFile {
   file: File;
   previewUrl: string;
@@ -95,15 +105,16 @@ export class TradeFormDialogComponent implements OnInit {
   protected readonly pending = signal<PendingFile[]>([]);
   protected readonly existingMedia = signal<Trade['media']>(this.data.trade?.media ?? []);
   protected readonly netOverrideEnabled = signal<boolean>(false);
+  protected readonly priceDataEnabled = signal<boolean>(false);
   private readonly removedMediaIds = new Set<string>();
 
   protected readonly selectableAccounts = computed(() => {
     const active = this.accountsStore.activeAccounts();
     const currentId = this.data.trade?.accountId;
-    if (!currentId || active.some((a) => a.id === currentId)) {
+    if (!currentId || active.some(a => a.id === currentId)) {
       return active;
     }
-    const current = this.accountsStore.accounts().find((a) => a.id === currentId);
+    const current = this.accountsStore.accounts().find(a => a.id === currentId);
     return current ? [...active, current] : active;
   });
 
@@ -138,7 +149,7 @@ export class TradeFormDialogComponent implements OnInit {
 
   protected readonly defaultCommission = computed(() => {
     const instId = this.form.controls.instrumentId.value;
-    const inst = this.instrumentsStore.list().find((i) => i.id === instId);
+    const inst = this.instrumentsStore.list().find(i => i.id === instId);
     const contracts = this.form.controls.contracts.value;
     if (!inst || !contracts) return 'Auto';
     const per = Number(inst.defaultCommissionPerContract);
@@ -147,7 +158,7 @@ export class TradeFormDialogComponent implements OnInit {
 
   protected readonly calcGross = computed(() => {
     const instId = this.formValue().instrumentId;
-    const inst = this.instrumentsStore.list().find((i) => i.id === instId);
+    const inst = this.instrumentsStore.list().find(i => i.id === instId);
     if (!inst) return 0;
     const pv = Number(inst.pointValue);
     return Number(this.formValue().pointsTotal) * pv * Number(this.formValue().contracts);
@@ -159,7 +170,7 @@ export class TradeFormDialogComponent implements OnInit {
       return Number(explicit);
     }
     const instId = this.formValue().instrumentId;
-    const inst = this.instrumentsStore.list().find((i) => i.id === instId);
+    const inst = this.instrumentsStore.list().find(i => i.id === instId);
     if (!inst) return 0;
     return Number(inst.defaultCommissionPerContract) * Number(this.formValue().contracts);
   });
@@ -184,7 +195,7 @@ export class TradeFormDialogComponent implements OnInit {
 
   protected readonly selectedTradeTypeColor = computed(() => {
     const id = this.formValue().tradeTypeId;
-    return this.tradeTypesStore.types().find((t) => t.id === id)?.color ?? 'transparent';
+    return this.tradeTypesStore.types().find(t => t.id === id)?.color ?? 'transparent';
   });
 
   constructor() {
@@ -193,14 +204,14 @@ export class TradeFormDialogComponent implements OnInit {
       this.exitBeforeEntry.set(this.form.errors?.['exitBeforeEntry'] === true);
     });
 
-    this.form.controls.enteredAt.valueChanges.pipe(takeUntilDestroyed()).subscribe((entered) => {
+    this.form.controls.enteredAt.valueChanges.pipe(takeUntilDestroyed()).subscribe(entered => {
       this.enteredAtValue.set(entered ?? '');
       if (entered) {
         this.form.controls.exitedAt.setValue(entered);
       }
     });
 
-    effect((onCleanup) => {
+    effect(onCleanup => {
       const list = this.pending();
       onCleanup(() => {
         for (const p of list) URL.revokeObjectURL(p.previewUrl);
@@ -265,7 +276,7 @@ export class TradeFormDialogComponent implements OnInit {
 
   private _fillCommissionFromInstrument(): void {
     const instId = this.form.controls.instrumentId.value;
-    const inst = this.instrumentsStore.list().find((i) => i.id === instId);
+    const inst = this.instrumentsStore.list().find(i => i.id === instId);
     const contracts = Number(this.form.controls.contracts.value);
     if (!inst || !contracts) {
       return;
@@ -298,6 +309,7 @@ export class TradeFormDialogComponent implements OnInit {
         entryReason: trade.entryReason ?? '',
         notes: trade.notes ?? '',
       });
+      this.priceDataEnabled.set(priceDataFields.some(field => trade[field] !== null));
     } else {
       const selectedAccountId = this.accountsStore.selectedId();
       const accountId =
@@ -330,10 +342,19 @@ export class TradeFormDialogComponent implements OnInit {
   }
 
   toggleNetOverride(): void {
-    this.netOverrideEnabled.update((v) => !v);
+    this.netOverrideEnabled.update(v => !v);
     if (!this.netOverrideEnabled()) {
       this.form.controls.netOverride.setValue(null);
     }
+  }
+
+  /**
+   * Muestra u oculta los campos de precio y excursión sin vaciarlos.
+   * Al guardar con el check apagado, `_buildDto` los envía como null.
+   * @returns {void}
+   */
+  togglePriceData(): void {
+    this.priceDataEnabled.update(enabled => !enabled);
   }
 
   onDragOver(event: DragEvent): void {
@@ -379,13 +400,13 @@ export class TradeFormDialogComponent implements OnInit {
 
   removeExisting(id: string): void {
     this.removedMediaIds.add(id);
-    this.existingMedia.update((curr) => curr.filter((m) => m.id !== id));
+    this.existingMedia.update(curr => curr.filter(m => m.id !== id));
   }
 
   removePending(previewUrl: string): void {
-    this.pending.update((curr) => {
-      const next = curr.filter((p) => p.previewUrl !== previewUrl);
-      const removed = curr.find((p) => p.previewUrl === previewUrl);
+    this.pending.update(curr => {
+      const next = curr.filter(p => p.previewUrl !== previewUrl);
+      const removed = curr.find(p => p.previewUrl === previewUrl);
       if (removed) {
         URL.revokeObjectURL(removed.previewUrl);
       }
@@ -427,7 +448,7 @@ export class TradeFormDialogComponent implements OnInit {
         trade = await this.trades.create(dto);
       }
 
-      const pendingFiles = this.pending().map((p) => p.file);
+      const pendingFiles = this.pending().map(p => p.file);
       if (pendingFiles.length > 0) {
         await this.trades.uploadMedia(trade.id, pendingFiles);
       }
@@ -443,12 +464,12 @@ export class TradeFormDialogComponent implements OnInit {
     if (files.length === 0) {
       return;
     }
-    const next: PendingFile[] = files.map((file) => ({
+    const next: PendingFile[] = files.map(file => ({
       file,
       previewUrl: URL.createObjectURL(file),
       kind: file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE',
     }));
-    this.pending.update((curr) => [...curr, ...next]);
+    this.pending.update(curr => [...curr, ...next]);
   }
 
   private _buildDto(): CreateTradeDto {
@@ -464,12 +485,12 @@ export class TradeFormDialogComponent implements OnInit {
       exitReason: v.exitReason,
       emotion: v.emotion,
       pointsTotal: String(v.pointsTotal),
-      entryPrice: TradeFormDialogComponent._toDecimalOrNull(v.entryPrice),
-      exitPrice: TradeFormDialogComponent._toDecimalOrNull(v.exitPrice),
-      plannedStop: TradeFormDialogComponent._toDecimalOrNull(v.plannedStop),
-      plannedTarget: TradeFormDialogComponent._toDecimalOrNull(v.plannedTarget),
-      mae: TradeFormDialogComponent._toDecimalOrNull(v.mae),
-      mfe: TradeFormDialogComponent._toDecimalOrNull(v.mfe),
+      entryPrice: this._priceDecimal(v.entryPrice),
+      exitPrice: this._priceDecimal(v.exitPrice),
+      plannedStop: this._priceDecimal(v.plannedStop),
+      plannedTarget: this._priceDecimal(v.plannedTarget),
+      mae: this._priceDecimal(v.mae),
+      mfe: this._priceDecimal(v.mfe),
       commission:
         v.commission !== null && v.commission !== undefined ? String(v.commission) : undefined,
       netOverride:
@@ -478,6 +499,16 @@ export class TradeFormDialogComponent implements OnInit {
       notes: v.notes ? v.notes : null,
     };
     return dto;
+  }
+
+  /**
+   * Decimal de un campo de precio; null si el check de precios está apagado.
+   * @private
+   * @param value - Número del formulario; null cuando el campo quedó vacío
+   * @returns {string | null}
+   */
+  private _priceDecimal(value: number | null): string | null {
+    return this.priceDataEnabled() ? TradeFormDialogComponent._toDecimalOrNull(value) : null;
   }
 
   private static _findMissing(dto: CreateTradeDto): string[] {
@@ -493,7 +524,7 @@ export class TradeFormDialogComponent implements OnInit {
       'emotion',
       'pointsTotal',
     ];
-    return required.filter((k) => {
+    return required.filter(k => {
       const v = dto[k];
       return v === null || v === undefined || v === '';
     });

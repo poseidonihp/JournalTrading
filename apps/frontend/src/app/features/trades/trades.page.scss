@@ -235,3 +235,27 @@
 .negative {
   color: var(--qp-clay);
 }
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--qp-line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--qp-mute);
+}
+.pager-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pager .pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pager .pill:disabled:hover {
+  background: transparent;
+}

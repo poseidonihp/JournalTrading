@@ -78,8 +78,8 @@ export type Trade = z.infer<typeof TradeSchema>;
 /** Decimal que viaja como string para no perder precisión. Acepta number y lo normaliza. */
 export const decimalString = z
   .union([z.string(), z.number()])
-  .transform((v) => (typeof v === 'number' ? v.toString() : v))
-  .refine((v) => /^-?\d+(\.\d+)?$/.test(v), { message: 'Número inválido' });
+  .transform(v => (typeof v === 'number' ? v.toString() : v))
+  .refine(v => /^-?\d+(\.\d+)?$/.test(v), { message: 'Número inválido' });
 
 const CreateTradeBaseSchema = z.object({
   accountId: z.string().uuid(),
@@ -106,7 +106,7 @@ const CreateTradeBaseSchema = z.object({
 });
 
 export const CreateTradeSchema = CreateTradeBaseSchema.refine(
-  (d) => new Date(d.exitedAt).getTime() >= new Date(d.enteredAt).getTime(),
+  d => new Date(d.exitedAt).getTime() >= new Date(d.enteredAt).getTime(),
   {
     message: 'exitedAt debe ser posterior o igual a enteredAt',
     path: ['exitedAt'],
@@ -120,6 +120,10 @@ export type UpdateTradeDto = z.infer<typeof UpdateTradeSchema>;
 // ---------------------------------------------------------------------------
 // List / filters
 // ---------------------------------------------------------------------------
+
+/** Orden del listado; la API lo aplica sobre todo el conjunto filtrado. */
+export const TradeSortEnum = z.enum(['recent', 'oldest', 'best', 'worst']);
+export type TradeSort = z.infer<typeof TradeSortEnum>;
 
 export const TradeFiltersSchema = z.object({
   accountId: z.string().uuid().optional(),
@@ -137,6 +141,7 @@ export const TradeFiltersSchema = z.object({
   to: z.string().datetime({ offset: true }).optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  sort: TradeSortEnum.default('recent'),
 });
 export type TradeFilters = z.infer<typeof TradeFiltersSchema>;
 
@@ -147,6 +152,30 @@ export const TradeListResponseSchema = z.object({
   pageSize: z.number().int().positive(),
 });
 export type TradeListResponse = z.infer<typeof TradeListResponseSchema>;
+
+/** Agregados del filtro completo, independientes de página y orden; importes como string decimal. */
+export const TradeListSummarySchema = z.object({
+  trades: z.number().int().nonnegative(),
+  winners: z.number().int().nonnegative(),
+  losers: z.number().int().nonnegative(),
+  breakEven: z.number().int().nonnegative(),
+  netTotal: z.string(),
+  /** Suma del neto de los ganadores. */
+  winnersNet: z.string(),
+  /** Suma del neto de los perdedores. */
+  losersNet: z.string(),
+  /** Mayor neto entre ganadores; '0.00' si no hay ganadores. */
+  bestNet: z.string(),
+  /** Menor neto entre perdedores; '0.00' si no hay perdedores. */
+  worstNet: z.string(),
+  /** Días UTC distintos con al menos un trade. */
+  activeDays: z.number().int().nonnegative(),
+  firstEnteredAt: z.string().nullable(),
+  lastEnteredAt: z.string().nullable(),
+  /** Neto acumulado al cierre de cada día operado, precedido por '0.00'. */
+  equityCurve: z.array(z.string()),
+});
+export type TradeListSummary = z.infer<typeof TradeListSummarySchema>;
 
 // ---------------------------------------------------------------------------
 // Account create / update

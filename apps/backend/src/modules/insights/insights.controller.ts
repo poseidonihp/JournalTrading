@@ -6,6 +6,7 @@ import {
   TimePerformanceQuerySchema,
   type CalendarMonth,
   type CalendarQuery,
+  type CapitalYear,
   type DrawdownReport,
   type EquityCurve,
   type InsightsFilters,
@@ -62,6 +63,14 @@ export class InsightsController {
     @Query(new ZodValidationPipe(YearlyQuerySchema)) query: YearlyQuery,
   ): Promise<YearlyReport> {
     return this.insights.yearly(user.id, query.year, query.accountId);
+  }
+
+  @Get('capital-year')
+  capitalYear(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(new ZodValidationPipe(YearlyQuerySchema)) query: YearlyQuery,
+  ): Promise<CapitalYear> {
+    return this.insights.capitalYear(user.id, query.year, query.accountId);
   }
 
   @Get('time-performance')

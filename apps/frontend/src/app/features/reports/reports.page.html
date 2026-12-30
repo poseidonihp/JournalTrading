@@ -4,6 +4,19 @@
       <h1 class="text-2xl font-semibold">Reportes</h1>
       <p class="text-sm" style="color: var(--qp-mute-2)">Resumen anual y métricas de riesgo.</p>
     </div>
+    <label class="flex flex-col">
+      <span class="sr-only">Año</span>
+      <select
+        class="qp-input text-sm"
+        data-test="select-year-page"
+        [ngModel]="year()"
+        (ngModelChange)="onYearChange($event)"
+      >
+        @for (y of availableYears(); track y) {
+          <option [ngValue]="y">{{ y }}</option>
+        }
+      </select>
+    </label>
   </header>
 
   @if (error()) {
@@ -15,21 +28,13 @@
     </div>
   }
 
-  <journal-capital-summary />
+  @if (capitalYear(); as capital) {
+    <journal-capital-summary [capital]="capital" />
+  }
 
   <!-- =============================== RESUMEN ANUAL =============================== -->
   <section class="space-y-4">
-    <div class="flex items-center justify-between flex-wrap gap-3">
-      <h2 class="text-lg font-semibold">Resumen del año</h2>
-      <label class="flex flex-col">
-        <span class="sr-only">Año</span>
-        <select class="qp-input text-sm" [ngModel]="year()" (ngModelChange)="onYearChange($event)">
-          @for (y of availableYears(); track y) {
-            <option [ngValue]="y">{{ y }}</option>
-          }
-        </select>
-      </label>
-    </div>
+    <h2 class="text-lg font-semibold">Resumen de {{ year() }}</h2>
 
     @if (yearKpisLoading() && !yearKpis()) {
       <div class="qp-card p-12 text-center text-sm" style="color: var(--qp-mute-2)">
@@ -128,7 +133,7 @@
                   </th>
                   <th
                     class="py-2 pl-2 pr-4 text-right text-[10px] font-semibold uppercase tracking-wide border-b pct-head"
-                    title="Neto del periodo sobre el capital aportado"
+                    title="Neto del periodo sobre el capital del año: apertura + aportes − retiros"
                   >
                     %&nbsp;Cap.
                   </th>

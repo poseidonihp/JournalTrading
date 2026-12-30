@@ -54,8 +54,8 @@
 
     @if (importedWarning(); as mix) {
       <p class="mentor-notice">
-        {{ mix.importedPct }}% de los trades del periodo entraron por importación y no tienen
-        emoción ni motivo de salida revisados. Están agrupados aparte como «Sin revisar».
+        {{ mix.importedPct }}% de los trades analizados entraron por importación y no tienen emoción
+        ni motivo de salida revisados. Están agrupados aparte como «Sin revisar».
       </p>
     }
 
@@ -65,7 +65,7 @@
         <p class="mentor-blocked-text">
           {{ info.message }}
           @if (info.minTrades) {
-            Este periodo tiene {{ overall()?.trades ?? 0 }} de los {{ info.minTrades }} necesarios.
+            Hay {{ evidence()?.trades ?? 0 }} en {{ evidence()?.label }}.
           }
         </p>
       </section>
@@ -88,6 +88,11 @@
             {{ formatUsd(data.overall.netAfterDataFees) }}
           </span>
           <span class="mentor-summary-note">Neto con fee de data descontado</span>
+          @if (data.evidence.trades !== data.overall.trades) {
+            <span class="mentor-summary-note" data-test="label-evidence-mentor">
+              Patrones buscados en {{ data.evidence.label }} · {{ data.evidence.trades }} trades
+            </span>
+          }
         </div>
         <dl class="mentor-summary-stats">
           <div>
@@ -128,10 +133,18 @@
             />
           }
 
+          @if (data.followUp.length > 0) {
+            <app-mentor-followup [digest]="data" />
+          }
+
           <app-mentor-eliminate [digest]="data" [advice]="advice()" />
 
           @if (advice()) {
             <app-mentor-leaks [advice]="advice()" [digest]="data" />
+          }
+
+          @if (data.execution; as execution) {
+            <app-mentor-execution [execution]="execution" [evidence]="data.evidence" />
           }
 
           <app-mentor-digest [digest]="data" />

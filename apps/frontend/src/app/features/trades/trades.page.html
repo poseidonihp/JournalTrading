@@ -121,14 +121,41 @@
           <journal-skeleton [rows]="10" height="40px" />
         </div>
       } @else if (rows().length === 0) {
-        <journal-empty-state
-          title="Aún no hay trades por aquí."
-          description="Importa tu primer día o registra un trade a mano."
-        >
-          <button type="button" (click)="openForm()" class="pill pill-solid mt-1">
-            ＋ Registrar el primer trade
-          </button>
-        </journal-empty-state>
+        @if (filteredPeriod(); as period) {
+          <journal-empty-state
+            [title]="'Sin resultados en ' + period + '.'"
+            description="La lista solo muestra ese periodo. Para ver el resto de tu historial, elige «Cualquier fecha»."
+            data-test="div-emptyperiod-page"
+          >
+            <div class="empty-actions">
+              <button
+                type="button"
+                (click)="showAnyDate()"
+                class="pill pill-solid"
+                data-test="button-anydate-page"
+              >
+                Cualquier fecha
+              </button>
+              <button
+                type="button"
+                (click)="openForm()"
+                class="pill"
+                data-test="button-newtrade-page"
+              >
+                ＋ Registrar un trade
+              </button>
+            </div>
+          </journal-empty-state>
+        } @else {
+          <journal-empty-state
+            title="Aún no hay trades por aquí."
+            description="Importa tu primer día o registra un trade a mano."
+          >
+            <button type="button" (click)="openForm()" class="pill pill-solid mt-1">
+              ＋ Registrar el primer trade
+            </button>
+          </journal-empty-state>
+        }
       } @else {
         <div class="flex-1 overflow-auto">
           @for (row of rows(); track row.id; let i = $index) {

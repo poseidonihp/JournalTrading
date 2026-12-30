@@ -5,6 +5,7 @@ import type {
   CalendarMonth,
   CalendarWeekStats,
   CalendarQuery,
+  CapitalYear,
   DrawdownPoint,
   DrawdownReport,
   DrawdownSeries,
@@ -24,6 +25,12 @@ import type {
 } from '@journal/shared-types';
 import { classifyTradeResult } from '@journal/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  countedMovements,
+  openedBefore,
+  summarizeCapitalYear,
+  yearWindow,
+} from './insights.capital';
 
 interface TradeRow {
   enteredAt: Date;
@@ -66,6 +73,7 @@ interface FeeRow {
 const ZERO = new Prisma.Decimal(0);
 const ONE_HUNDRED = 100;
 const DAYS_PER_WEEK = 7;
+const monthsPerYear = 12;
 const MS_PER_DAY = 86_400_000;
 
 @Injectable()
@@ -295,6 +303,61 @@ export class InsightsService {
     };
   }
 
+  /**
+   * Capital de apertura, aportes, retiros y cierre de un año.
+   * @param {string} userId - Dueño de las cuentas
+   * @param {number} year - Año a resumir
+   * @param {string} [accountId] - Cuenta a filtrar; sin valor, todas
+   * @returns {Promise<CapitalYear>}
+   */
+  async capitalYear(userId: string, year: number, accountId?: string): Promise<CapitalYear> {
+    const range = yearWindow(year);
+    const { start, end } = range;
+    const [accounts, movements, netBeforeYear, netInYear] = await Promise.all([
+      this.prisma.account.findMany({
+        where: { userId, ...(accountId ? { id: accountId } : {}), ...openedBefore(end) },
+        select: { initialBalance: true },
+      }),
+      this.prisma.capitalMovement.findMany({
+        where: {
+          userId,
+          ...(accountId ? { accountId } : {}),
+          occurredAt: countedMovements(range, new Date()),
+        },
+        select: { type: true, amount: true, occurredAt: true },
+      }),
+      this._netAfterFees(userId, accountId, { lt: start }),
+      this._netAfterFees(userId, accountId, { gte: start, lt: end }),
+    ]);
+    return summarizeCapitalYear(year, { accounts, movements, netBeforeYear, netInYear });
+  }
+
+  /**
+   * Neto de los trades menos el fee de data cobrado en un rango.
+   * @private
+   * @param {string} userId - Dueño de las cuentas
+   * @param {string | undefined} accountId - Cuenta a filtrar; sin valor, todas
+   * @param {Prisma.DateTimeFilter} range - Rango de fechas
+   * @returns {Promise<Prisma.Decimal>}
+   */
+  private async _netAfterFees(
+    userId: string,
+    accountId: string | undefined,
+    range: Prisma.DateTimeFilter,
+  ): Promise<Prisma.Decimal> {
+    const [trades, fees] = await Promise.all([
+      this.prisma.trade.aggregate({
+        where: { userId, ...(accountId ? { accountId } : {}), enteredAt: range },
+        _sum: { net: true },
+      }),
+      this.prisma.dataFeeCharge.aggregate({
+        where: { account: { userId, ...(accountId ? { id: accountId } : {}) }, periodStart: range },
+        _sum: { amount: true },
+      }),
+    ]);
+    return (trades._sum.net ?? ZERO).minus(fees._sum.amount ?? ZERO);
+  }
+
   async timePerformance(
     userId: string,
     year?: number,
@@ -376,32 +439,27 @@ export class InsightsService {
       _min: { enteredAt: true },
       _max: { enteredAt: true },
     });
-    const first = range._min.enteredAt;
-    const last = range._max.enteredAt;
+    const { enteredAt: first } = range._min;
+    const { enteredAt: last } = range._max;
     const now = new Date();
-    const endYear = now.getUTCFullYear();
-    const endMonth = now.getUTCMonth();
-    let startYear = endYear;
-    let startMonth = endMonth;
-    if (first) {
-      startYear = first.getUTCFullYear();
-      startMonth = first.getUTCMonth();
-    }
-    const lastYear = last ? Math.max(endYear, last.getUTCFullYear()) : endYear;
-    const lastMonth =
-      last && last.getUTCFullYear() >= endYear ? Math.max(endMonth, last.getUTCMonth()) : endMonth;
+    const startIndex = InsightsService._monthIndex(first && first < now ? first : now);
+    const endIndex = InsightsService._monthIndex(last && last > now ? last : now);
     const months: string[] = [];
-    let y = lastYear;
-    let m = lastMonth;
-    while (y > startYear || (y === startYear && m >= startMonth)) {
-      months.push(`${y}-${String(m + 1).padStart(2, '0')}`);
-      m -= 1;
-      if (m < 0) {
-        m = 11;
-        y -= 1;
-      }
+    for (let index = endIndex; index >= startIndex; index--) {
+      const month = (index % monthsPerYear) + 1;
+      months.push(`${Math.floor(index / monthsPerYear)}-${String(month).padStart(2, '0')}`);
     }
     return months;
+  }
+
+  /**
+   * Meses UTC transcurridos desde el año 0, para comparar año y mes a la vez.
+   * @private
+   * @param {Date} date - Fecha a ubicar
+   * @returns {number}
+   */
+  private static _monthIndex(date: Date): number {
+    return date.getUTCFullYear() * monthsPerYear + date.getUTCMonth();
   }
 
   async calendar(userId: string, query: CalendarQuery): Promise<CalendarMonth> {
@@ -703,7 +761,7 @@ export class InsightsService {
         totalCommission: '0.00',
         dataFees: '0.00',
         winRate: 0,
-        profitFactor: null,
+        profitFactor: 0,
         expectancy: '0.00',
         avgWin: '0.00',
         avgLoss: '0.00',

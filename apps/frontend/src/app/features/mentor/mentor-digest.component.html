@@ -3,6 +3,11 @@
     <div>
       <div class="uplabel">Verificación</div>
       <h2 class="serif dig-title">Los números</h2>
+      @if (digest(); as data) {
+        <span class="dig-window"
+          >{{ data.evidence.label }} · {{ data.evidence.trades }} trades</span
+        >
+      }
     </div>
     <label class="dig-select-wrap">
       <span class="uplabel">Dimensión</span>
@@ -32,7 +37,7 @@
             <th scope="col" class="num">Win rate</th>
             <th scope="col" class="num">PF</th>
             <th scope="col" class="num">Neto/op</th>
-            <th scope="col">Confianza</th>
+            <th scope="col">Confianza y señal</th>
           </tr>
         </thead>
         <tbody>
@@ -57,6 +62,9 @@
                 <span [class]="confidenceClass(bucket.confidence)">{{
                   confidenceLabel(bucket.confidence)
                 }}</span>
+                @if (bucket.signal; as signal) {
+                  <span [class]="signalClass(signal)">{{ signalLabel(signal) }}</span>
+                }
               </td>
             </tr>
           }
@@ -65,7 +73,8 @@
     </div>
     <p class="dig-foot">
       Netos sin el fee de data: el fee se cobra por cuenta y periodo, no por operación, así que no
-      es imputable a un grupo. Las filas en gris tienen muestra insuficiente.
+      es imputable a un grupo. Las filas en gris tienen muestra insuficiente. «Indicio» significa
+      que el resultado todavía puede ser azar.
     </p>
   }
 </section>

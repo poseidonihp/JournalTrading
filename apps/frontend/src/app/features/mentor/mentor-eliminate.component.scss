@@ -20,6 +20,11 @@
   line-height: 1.2;
 }
 
+.elim-window {
+  font-size: 11px;
+  color: var(--qp-mute-2);
+}
+
 .elim-disclaimer {
   max-width: 46ch;
   margin: 0;
@@ -144,6 +149,10 @@
   border-radius: 999px;
   font-size: 10.5px;
   white-space: nowrap;
+}
+
+.conf + .conf {
+  margin-left: 4px;
 }
 
 .conf-high {

@@ -1,5 +1,17 @@
 # Mentor Mode — coaching con IA sobre los datos del journal
 
+> **Estado (2026-12-30): este documento describe la versión 1.** La versión 2 cambió lo siguiente,
+> y en esos puntos manda el código y la sección «Mentor Mode» de [CLAUDE.md](./CLAUDE.md):
+>
+> - Un informe mensual busca patrones en ese mes y los dos anteriores; los KPIs siguen siendo del mes.
+> - Ya existen entrada, stop, target, MAE y MFE: el digest mide R y recorrido cuando hay muestra.
+>   «Límite de fondo» y el riesgo 1 quedaron superados, y `dataGaps` se calcula según la cobertura.
+> - Lo que sólo se sabe al cerrar (motivo de salida, duración) ya no es candidato a eliminar.
+> - Cada grupo indica si su resultado es señal clara o indicio.
+> - El informe siguiente comprueba si se cumplieron las reglas del anterior.
+> - El modelo y el esfuerzo de razonamiento forman parte de la clave del cache.
+> - Las horas son las del reloj del trader, no UTC.
+
 ## Context
 
 El journal está completo hasta Fase 4 y en producción, pero toda la interpretación de los

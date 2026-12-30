@@ -7,6 +7,7 @@ import {
   type MentorEliminateCandidate,
   type MentorMonthly,
   type MentorOverall,
+  type MentorSignal,
   type MentorSourceMix,
 } from '@journal/shared-types';
 import {
@@ -24,6 +25,9 @@ import {
   zero,
   type IDigestTrade,
 } from './digest.stats';
+
+/** Evitar un grupo con más de esta cuota de los trades sería dejar de operar. */
+const maxCandidateShare = 0.5;
 
 /** Día del periodo ya agregado; sirve al overall, a la serie y a overtrading. */
 interface IDayStats {
@@ -230,12 +234,12 @@ function buildTilt(trades: readonly IDigestTrade[]): MentorBehavior['tilt'] {
 }
 
 /**
- * Contrafácticos deterministas. Sólo entran buckets accionables: confianza
- * HIGH o MEDIUM, P&L negativo, nunca el bucket de los importados sin revisar y
- * nunca uno que abarque todo el periodo, porque eso sería dejar de operar.
+ * Contrafácticos deterministas de los buckets perdedores que se pueden evitar.
+ * Excluye muestra LOW, importados sin revisar y lo que sólo se sabe al cerrar.
+ * Tampoco entra un bucket con la mayoría de los trades: sería dejar de operar.
  * @param {readonly MentorDimension[]} dimensions - Dimensiones ya calculadas
- * @param {string} overallNet - Neto del periodo antes del fee de data
- * @param {number} totalTrades - Trades del periodo
+ * @param {string} overallNet - Neto de la evidencia antes del fee de data
+ * @param {number} totalTrades - Trades de la evidencia
  * @returns {MentorEliminateCandidate[]}
  */
 export function buildEliminateCandidates(
@@ -245,14 +249,14 @@ export function buildEliminateCandidates(
 ): MentorEliminateCandidate[] {
   const total = new Prisma.Decimal(overallNet);
   const candidates: MentorEliminateCandidate[] = [];
-  for (const dimension of dimensions) {
+  for (const dimension of dimensions.filter(item => item.actionable)) {
     for (const bucket of dimension.buckets) {
       const net = new Prisma.Decimal(bucket.netBeforeDataFees);
       const isEligible =
         bucket.confidence !== 'LOW' &&
         net.lt(0) &&
         bucket.key !== mentorUnreviewedBucketKey &&
-        bucket.trades !== totalTrades;
+        bucket.trades <= totalTrades * maxCandidateShare;
       if (isEligible) {
         const without = total.minus(net);
         candidates.push({
@@ -265,11 +269,14 @@ export function buildEliminateCandidates(
           netWithoutBucket: money(without),
           delta: money(without.minus(total)),
           confidence: bucket.confidence,
+          signal: bucket.signal,
         });
       }
     }
   }
-  return candidates.sort((a, b) => Number(b.delta) - Number(a.delta));
+  return candidates.sort(
+    (a, b) => signalRank(a.signal) - signalRank(b.signal) || Number(b.delta) - Number(a.delta),
+  );
 }
 
 /**
@@ -282,6 +289,11 @@ export function buildSourceMix(trades: readonly IDigestTrade[]): MentorSourceMix
   const manual = trades.filter(trade => trade.source === 'MANUAL').length;
   const imported = trades.length - manual;
   return { manual, imported, importedPct: percentOf(imported, trades.length) ?? 0 };
+}
+
+/** La señal clara va antes que el indicio, aunque su impacto sea menor. */
+function signalRank(signal: MentorSignal | null): number {
+  return signal === 'CLEAR' ? 0 : 1;
 }
 
 function sumNet(days: readonly IDayStats[]): Prisma.Decimal {

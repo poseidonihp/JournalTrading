@@ -9,13 +9,13 @@ export const AccountSchema = z.object({
   initialBalance: z.string(),
   /** Fecha del capital inicial (ISO). null si nunca se fijó. */
   initialBalanceAt: z.string().nullable(),
-  /** Suma de los aportes registrados después del capital inicial. */
+  /** Aportes posteriores al capital inicial, sin los programados a futuro. */
   depositsTotal: z.string(),
-  /** Suma de los retiros registrados. */
+  /** Suma de los retiros, sin los programados a futuro. */
   withdrawalsTotal: z.string(),
   /**
    * `initialBalance` + aportes − retiros: el dinero que salió de tu bolsillo.
-   * Es la base contra la que se mide el rendimiento, no `initialBalance`.
+   * Cubre todo el histórico hasta hoy; el rendimiento de un año usa `CapitalYear.base`.
    */
   contributedCapital: z.string(),
   currentBalance: z.string(),

@@ -4,7 +4,7 @@ import {
   monthName,
   monthOptions,
   monthsOfYear,
-  yearsFromMonthKeys,
+  selectableYears,
   type IMonthOption,
 } from '../months';
 
@@ -38,15 +38,7 @@ export class MonthPickerComponent {
   readonly allMonthsLabel = input<string>('Todos los meses');
   readonly selectionChange = output<IMonthSelection>();
 
-  protected readonly years = computed<number[]>(() => {
-    const years = new Set<number>(yearsFromMonthKeys(this.availableMonths()));
-    years.add(new Date().getFullYear());
-    const selected = this.year();
-    if (selected !== null) {
-      years.add(selected);
-    }
-    return Array.from(years).sort((a, b) => b - a);
-  });
+  protected readonly years = computed(() => selectableYears(this.availableMonths(), this.year()));
 
   protected readonly months = computed<IMonthOption[]>(() => {
     const year = this.year();
@@ -104,7 +96,8 @@ export class MonthPickerComponent {
 
   /**
    * Mes que queda vigente al cambiar de año: se conserva el actual si ese año
-   * lo tiene, y si no se cae al más reciente con datos.
+   * lo tiene, y si no se cae al más reciente con datos. Un año futuro abre
+   * completo, o en enero si hay que elegir mes.
    * @param {number} year - Año recién elegido
    * @returns {number | null}
    */
@@ -114,6 +107,9 @@ export class MonthPickerComponent {
       return null;
     }
     const available = monthsOfYear(this.availableMonths(), year);
+    if (available.length === 0 && year > new Date().getFullYear()) {
+      return this.allowAllMonths() ? null : 1;
+    }
     if (available.length === 0) {
       return current ?? this.defaultMonthFor(year);
     }

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '../../prisma/client';
 import type { ImportBatch, ImportResult } from '@journal/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { toCents } from '../trades/trades.money';
 import { parseNtCsv, type ParseError, type ParsedTradeRow } from './nt-csv.parser';
 
 const DEFAULT_TRADE_TYPE_CODE = 'CONTINUATION';
@@ -155,13 +156,16 @@ export class ImportsService {
   ): Promise<void> {
     const pointValue = new Prisma.Decimal(instrument.pointValue);
     const points = new Prisma.Decimal(row.pointsTotal);
-    const commission = row.commission
-      ? new Prisma.Decimal(row.commission)
-      : new Prisma.Decimal(instrument.defaultCommissionPerContract).mul(row.contracts);
-    const gross =
+    const commission = toCents(
+      row.commission
+        ? new Prisma.Decimal(row.commission)
+        : new Prisma.Decimal(instrument.defaultCommissionPerContract).mul(row.contracts),
+    );
+    const gross = toCents(
       row.grossOverride !== null && row.grossOverride !== undefined
         ? new Prisma.Decimal(row.grossOverride)
-        : points.mul(pointValue).mul(row.contracts);
+        : points.mul(pointValue).mul(row.contracts),
+    );
     const net = gross.minus(commission);
 
     const durationSeconds = Math.max(

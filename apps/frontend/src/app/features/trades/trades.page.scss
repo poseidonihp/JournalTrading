@@ -236,6 +236,13 @@
   color: var(--qp-clay);
 }
 
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .pager {
   display: flex;
   align-items: center;

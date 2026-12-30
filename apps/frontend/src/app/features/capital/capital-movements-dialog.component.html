@@ -11,6 +11,50 @@
       </div>
     </div>
 
+    <section class="movements-panel p-4" data-test="div-opening-modal">
+      <h3 class="uplabel mb-2">Arrancar {{ openingYear }} con capital nuevo</h3>
+      @if (capitalYear(); as capital) {
+        <p class="opening-hint text-xs mb-3">
+          Apertura de {{ openingYear }}: {{ formatUsd(capital.openingBalance) }} · con aportes y
+          retiros: {{ formatUsd(capital.base) }}. Escribe con cuánto arrancas y se prepara abajo el
+          aporte o retiro con fecha 1 de enero. Los años anteriores no cambian.
+          @if (openingIsProvisional) {
+            El año aún no cierra: si después registras más trades o cargos, repite este paso en
+            enero y solo se ajustará la diferencia.
+          }
+        </p>
+      }
+      <div class="opening-row">
+        <journal-field
+          class="opening-field"
+          label="Capital para arrancar"
+          controlId="openingTarget"
+        >
+          <input
+            id="openingTarget"
+            type="text"
+            inputmode="decimal"
+            data-test="input-openingtarget-modal"
+            class="field-input text-right"
+            placeholder="6000"
+            [ngModel]="openingTarget()"
+            (ngModelChange)="openingTarget.set($event)"
+            [ngModelOptions]="{ standalone: true }"
+            aria-label="Capital para arrancar"
+          />
+        </journal-field>
+        <button
+          type="button"
+          class="pill"
+          data-test="button-prepareopening-modal"
+          [disabled]="!canPrepareOpening()"
+          (click)="prepareOpening()"
+        >
+          Preparar ajuste
+        </button>
+      </div>
+    </section>
+
     <section class="movements-panel p-4">
       <h3 class="uplabel mb-3">Registrar movimiento</h3>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -185,7 +229,18 @@
                     </button>
                   </td>
                 } @else {
-                  <td class="py-2 pr-3 tabular-nums">{{ formatDate(movement.occurredAt) }}</td>
+                  <td class="py-2 pr-3 tabular-nums">
+                    {{ formatDate(movement.occurredAt) }}
+                    @if (isScheduled(movement)) {
+                      <div
+                        class="movement-scheduled text-xs"
+                        data-test="label-scheduled-modal"
+                        title="Contará en el saldo cuando llegue la fecha"
+                      >
+                        Programado
+                      </div>
+                    }
+                  </td>
                   <td class="py-2 pr-3">
                     <span [style.color]="typeColor(movement.type)">
                       {{ typeLabel(movement.type) }}

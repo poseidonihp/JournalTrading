@@ -376,7 +376,8 @@ export class AccountsService {
       }),
       this.prisma.capitalMovement.groupBy({
         by: ['type'],
-        where: { accountId: a.id },
+        // Un movimiento programado a futuro aún no está en la cuenta.
+        where: { accountId: a.id, occurredAt: { lte: new Date() } },
         _sum: { amount: true },
       }),
     ]);

@@ -35,6 +35,7 @@ async function main(): Promise<void> {
         `  neto    digest=${digest.overall.netAfterDataFees} kpis=${kpis.netPnl} ${match ? 'OK' : 'DIFIERE'}`,
         `  fees    digest=${digest.overall.dataFees} kpis=${kpis.dataFees}`,
         `  winRate digest=${digest.overall.winRate} kpis=${kpis.winRate}`,
+        `  evidencia=${digest.evidence.label} trades=${digest.evidence.trades} neto=${digest.evidence.netBeforeDataFees}`,
         `  dims=${digest.dimensions.length} candidatos=${digest.eliminateCandidates.length} notas=${digest.notes.trades.length} chars=${JSON.stringify(digest).length}`,
       ].join('\n'),
     );

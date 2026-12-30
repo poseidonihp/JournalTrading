@@ -150,6 +150,20 @@ export class CapitalPage implements OnInit {
   }
 
   /**
+   * Cambia el monto del fee sin reescribir por defecto los cargos ya emitidos.
+   * @param {Account} account - Cuenta en edición
+   * @param {string} amount - Monto escrito
+   * @returns {void}
+   */
+  protected setEditFeeAmount(account: Account, amount: string): void {
+    this.editFeeAmount.set(amount);
+    const amountChanged = Number(amount) !== Number(account.dataFeeAmount);
+    if (amountChanged && this.editFeeStart() === account.dataFeeAmountSince) {
+      this.editFeeStart.set('');
+    }
+  }
+
+  /**
    * Igual que `_startOptions` pero garantizando que el periodo ya guardado siga
    * estando en la lista aunque sea más antiguo que la ventana ofrecida; si no,
    * el select quedaría en blanco y parecería que no se guardó nada.
@@ -254,6 +268,9 @@ export class CapitalPage implements OnInit {
       this.error.set('El nombre es obligatorio');
       return;
     }
+    if (!(await this._confirmInitialBalance(a))) {
+      return;
+    }
     try {
       const feeEnabled = this.editFeeEnabled();
       const feeStart = this.editFeeStart();
@@ -273,6 +290,25 @@ export class CapitalPage implements OnInit {
     } catch (e) {
       this.error.set(ApiClient.messageFromError(e));
     }
+  }
+
+  /**
+   * Pide confirmación si cambia el capital inicial: mueve el saldo de todos los años.
+   * @private
+   * @param {Account} account - Cuenta antes de guardar
+   * @returns {Promise<boolean>}
+   */
+  private async _confirmInitialBalance(account: Account): Promise<boolean> {
+    if (Number(this.editInitial()) === Number(account.initialBalance)) {
+      return true;
+    }
+    return this.confirm.ask({
+      title: 'Cambiar capital inicial',
+      message:
+        'Esto cambia el saldo y los porcentajes de todos los años de la cuenta. Para empezar un año con otro capital, cancela y usa «Aportes y retiros».',
+      confirmLabel: 'Cambiar de todos modos',
+      tone: 'danger',
+    });
   }
 
   /**

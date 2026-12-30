@@ -1,0 +1,46 @@
+<section class="card-panel fu" data-test="section-followup-mentor">
+  <header class="fu-head">
+    <div class="uplabel">Seguimiento</div>
+    <h2 class="serif fu-title">¿Cumpliste lo del informe anterior?</h2>
+    <span class="fu-window">{{ previousLabel() }} → {{ digest().period.label }}</span>
+  </header>
+
+  <ul class="fu-list">
+    @for (item of items(); track $index) {
+      <li class="fu-item" data-test="item-rule-followup">
+        <div class="fu-rule">
+          <p class="fu-text">{{ item.rule }}</p>
+          <span [class]="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
+        </div>
+        <dl class="fu-stats">
+          <div>
+            <dt>{{ item.dimensionLabel }}</dt>
+            <dd>{{ item.label }}</dd>
+          </div>
+          <div>
+            <dt>Peso en tus trades</dt>
+            <dd>
+              {{ formatPct(item.before.tradesPct) }} →
+              {{ formatPct(item.after?.tradesPct ?? null) }}
+            </dd>
+          </div>
+          <div>
+            <dt>Neto por trade</dt>
+            <dd>
+              {{ formatUsd(item.before.expectancy) }} → {{ formatUsd(item.after?.expectancy) }}
+            </dd>
+          </div>
+          <div>
+            <dt>Ops ahora</dt>
+            <dd>{{ item.after?.trades ?? '—' }}</dd>
+          </div>
+        </dl>
+      </li>
+    }
+  </ul>
+  <p class="fu-foot">
+    El veredicto compara cuánto pesa cada grupo en tu operativa, no si ganaste. Sin una regla
+    medible o con menos de {{ minimumTrades }} trades en el periodo no hay veredicto. Un guion
+    indica que en el periodo no registraste ese dato.
+  </p>
+</section>

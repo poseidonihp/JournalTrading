@@ -5,10 +5,13 @@ import {
   type MentorConfidence,
   type MentorDigest,
   type MentorDimensionId,
+  type MentorSignal,
 } from '@journal/shared-types';
 
 const percentDecimals = 0;
 const pfDecimals = 2;
+const rDecimals = 2;
+const pointsDecimals = 1;
 const strongPf = 1.5;
 const breakEvenPf = 1;
 const winRateBalance = 50;
@@ -75,6 +78,24 @@ export function confidenceClass(confidence: MentorConfidence): string {
 }
 
 /**
+ * Etiqueta española de la señal: patrón claro o simple indicio.
+ * @param {MentorSignal} signal - Señal del bucket
+ * @returns {string}
+ */
+export function signalLabel(signal: MentorSignal): string {
+  return enumLabels.mentorSignal[signal];
+}
+
+/**
+ * Clase del chip de señal; reutiliza los colores del chip de confianza.
+ * @param {MentorSignal} signal - Señal del bucket
+ * @returns {string}
+ */
+export function signalClass(signal: MentorSignal): string {
+  return signal === 'CLEAR' ? 'conf conf-high' : 'conf conf-medium';
+}
+
+/**
  * Porcentaje con el guion largo cuando no hay dato.
  * @param {number | null} value - Porcentaje 0–100
  * @returns {string}
@@ -84,6 +105,28 @@ export function formatPct(value: number | null): string {
     return '—';
   }
   return `${value.toFixed(percentDecimals)}%`;
+}
+
+/**
+ * Múltiplo del riesgo inicial, con signo; guion largo cuando no hay dato.
+ * @param {number | null} value - Resultado en R
+ * @returns {string}
+ */
+export function formatR(value: number | null): string {
+  if (value === null) {
+    return '—';
+  }
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(rDecimals)}R`;
+}
+
+/**
+ * Distancia en puntos; guion largo cuando no hay dato.
+ * @param {number | null} value - Puntos
+ * @returns {string}
+ */
+export function formatPoints(value: number | null): string {
+  return value === null ? '—' : `${value.toFixed(pointsDecimals)} pts`;
 }
 
 /**

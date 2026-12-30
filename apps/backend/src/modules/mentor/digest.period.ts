@@ -1,8 +1,16 @@
-import { Prisma } from '../../prisma/client';
 import type { MentorPeriod, MentorPeriodQuery } from '@journal/shared-types';
 import { dateKeyUtc, type IDigestTrade } from './digest.stats';
 
 const yearDigits = 4;
+const monthAbbreviationChars = 3;
+/** Meses de evidencia de un informe mensual, contando el elegido. */
+const evidenceMonths = 3;
+
+/** Rango semiabierto de fechas, compatible con los filtros de Prisma. */
+export interface IDateRange {
+  gte: Date;
+  lt: Date;
+}
 
 /** Nombres de mes para la etiqueta del periodo; el índice 0 es Enero. */
 const monthNames = [
@@ -24,9 +32,9 @@ const monthNames = [
  * Rango de `enteredAt` que consulta Prisma. Sin mes ni año no hay rango: el
  * periodo es todo el histórico.
  * @param {MentorPeriodQuery} query - Cuenta y periodo pedidos
- * @returns {Prisma.DateTimeFilter | undefined}
+ * @returns {IDateRange | undefined}
  */
-export function resolveRange(query: MentorPeriodQuery): Prisma.DateTimeFilter | undefined {
+export function resolveRange(query: MentorPeriodQuery): IDateRange | undefined {
   if (query.month) {
     const [yearPart, monthPart] = query.month.split('-');
     const year = Number(yearPart);
@@ -40,6 +48,41 @@ export function resolveRange(query: MentorPeriodQuery): Prisma.DateTimeFilter | 
     };
   }
   return undefined;
+}
+
+/**
+ * Meses anteriores que se suman como evidencia a un informe mensual.
+ * @param {MentorPeriodQuery} query - Periodo pedido
+ * @returns {IDateRange | null}
+ */
+export function resolvePreviousRange(query: MentorPeriodQuery): IDateRange | null {
+  const focus = query.month ? resolveRange(query) : undefined;
+  if (!focus) {
+    return null;
+  }
+  const from = new Date(
+    Date.UTC(focus.gte.getUTCFullYear(), focus.gte.getUTCMonth() - (evidenceMonths - 1), 1),
+  );
+  return { gte: from, lt: focus.gte };
+}
+
+/**
+ * Etiqueta de la ventana de evidencia, como «Sep–Nov 2026» o «Dic 2025–Feb 2026».
+ * @param {IDateRange} previous - Meses anteriores al periodo
+ * @param {MentorPeriod} period - Periodo elegido
+ * @returns {string}
+ */
+export function evidenceLabel(previous: IDateRange, period: MentorPeriod): string {
+  const end = new Date(period.to);
+  const startYear = previous.gte.getUTCFullYear();
+  const endYear = end.getUTCFullYear();
+  const start = shortMonth(previous.gte);
+  const prefix = startYear === endYear ? start : `${start} ${startYear}`;
+  return `${prefix}–${shortMonth(end)} ${endYear}`;
+}
+
+function shortMonth(date: Date): string {
+  return (monthNames[date.getUTCMonth()] ?? '').slice(0, monthAbbreviationChars);
 }
 
 /**

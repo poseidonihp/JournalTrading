@@ -21,6 +21,12 @@ type TradeRow = {
   commission: Prisma.Decimal;
   net: Prisma.Decimal;
   pointsTotal: Prisma.Decimal;
+  entryPrice: Prisma.Decimal | null;
+  plannedStop: Prisma.Decimal | null;
+  plannedTarget: Prisma.Decimal | null;
+  mae: Prisma.Decimal | null;
+  mfe: Prisma.Decimal | null;
+  pointValueSnapshot: Prisma.Decimal;
   tradeTypeId: string;
   tradeType: { name: string };
   instrumentId: string;
@@ -73,6 +79,12 @@ export function enrichTrades(rows: readonly TradeRow[]): IDigestTrade[] {
       commission: row.commission,
       net: row.net,
       pointsTotal: row.pointsTotal,
+      entryPrice: row.entryPrice,
+      plannedStop: row.plannedStop,
+      plannedTarget: row.plannedTarget,
+      mae: row.mae,
+      mfe: row.mfe,
+      pointValueSnapshot: row.pointValueSnapshot,
       tradeTypeId: row.tradeTypeId,
       tradeTypeName: row.tradeType.name,
       instrumentId: row.instrumentId,

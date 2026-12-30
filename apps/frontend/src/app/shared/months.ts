@@ -65,6 +65,7 @@ export const monthOptions: readonly IMonthOption[] = monthNames.map((label, inde
   label,
 }));
 
+const decemberIndex = 11;
 const monthKeyPattern = /^(\d{4})-(\d{2})$/;
 const monthKeyDigits = 2;
 const yearDigits = 4;
@@ -166,6 +167,31 @@ export function yearsFromMonthKeys(keys: readonly string[]): number[] {
       years.add(parsed.year);
     }
   }
+  return Array.from(years).sort((a, b) => b - a);
+}
+
+/**
+ * Año que toca preparar: el siguiente durante diciembre, y si no el actual.
+ * @returns {number}
+ */
+export function upcomingYear(): number {
+  const now = new Date();
+  return now.getMonth() === decemberIndex ? now.getFullYear() + 1 : now.getFullYear();
+}
+
+/**
+ * Años de un selector, descendente: con datos, el actual, el próximo y el elegido.
+ * @param {readonly string[]} keys - Claves de mes con datos
+ * @param {number | null} selected - Año elegido; null si no hay
+ * @returns {number[]}
+ */
+export function selectableYears(keys: readonly string[], selected: number | null): number[] {
+  const years = new Set([
+    ...yearsFromMonthKeys(keys),
+    new Date().getFullYear(),
+    upcomingYear(),
+    ...(selected === null ? [] : [selected]),
+  ]);
   return Array.from(years).sort((a, b) => b - a);
 }
 

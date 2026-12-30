@@ -7,6 +7,7 @@ import type {
   MentorReportStatus,
   MentorReportSummary,
 } from '@journal/shared-types';
+import { upgradeDigest } from './digest.legacy';
 import { promptVersion } from './mentor.prompt';
 
 const costDecimals = 6;
@@ -34,14 +35,17 @@ type ReportRow = Prisma.MentorReportGetPayload<Record<string, never>>;
 type SummaryRow = Prisma.MentorReportGetPayload<{ select: typeof summarySelect }>;
 
 /**
- * Hash canónico del digest: claves ordenadas y sin `generatedAt`, que cambia en
- * cada cálculo y arruinaría el cache.
+ * Hash canónico del informe: digest con claves ordenadas y quién lo escribe.
+ * Sin `generatedAt`, que cambia en cada cálculo y arruinaría el cache.
  * @param {MentorDigest} digest - Digest del periodo
+ * @param {string} fingerprint - Modelo y esfuerzo que generan el consejo
  * @returns {string}
  */
-export function digestHash(digest: MentorDigest): string {
+export function digestHash(digest: MentorDigest, fingerprint: string): string {
   const { generatedAt: _ignored, ...rest } = digest;
-  return createHash('sha256').update(canonicalize(rest)).digest('hex');
+  return createHash('sha256')
+    .update(canonicalize({ digest: rest, fingerprint }))
+    .digest('hex');
 }
 
 /** Serializa con las claves de cada objeto ordenadas, para que el hash sea estable. */
@@ -91,7 +95,7 @@ export function toSummary(row: SummaryRow): MentorReportSummary {
 export function toReport(row: ReportRow, cached: boolean): MentorReport {
   return {
     ...toSummary(row),
-    digest: row.digest as unknown as MentorDigest,
+    digest: upgradeDigest(row.digest),
     advice: (row.advice as unknown as MentorAdvice | null) ?? null,
     cached,
   };

@@ -15,6 +15,8 @@ import {
   findBucket,
   formatPct,
   formatPf,
+  signalClass,
+  signalLabel,
   winRateClass,
 } from './mentor.labels';
 
@@ -52,6 +54,8 @@ export class MentorEliminateComponent {
   protected readonly winRateClass = winRateClass;
   protected readonly confidenceLabel = confidenceLabel;
   protected readonly confidenceClass = confidenceClass;
+  protected readonly signalLabel = signalLabel;
+  protected readonly signalClass = signalClass;
 
   private readonly theme = inject(ThemeService);
   private readonly expanded = signal<string | null>(null);

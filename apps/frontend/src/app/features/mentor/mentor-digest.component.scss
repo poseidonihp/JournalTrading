@@ -20,6 +20,11 @@
   line-height: 1.2;
 }
 
+.dig-window {
+  font-size: 11px;
+  color: var(--qp-mute-2);
+}
+
 .dig-select-wrap {
   display: flex;
   flex-direction: column;
@@ -105,6 +110,10 @@
   border-radius: 999px;
   font-size: 10.5px;
   white-space: nowrap;
+}
+
+.conf + .conf {
+  margin-left: 4px;
 }
 
 .conf-high {

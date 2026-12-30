@@ -43,6 +43,7 @@ import {
   formatTime,
   formatUsd,
 } from '../../shared/format';
+import { monthYearLabel, yearFromIso } from '../../shared/months';
 
 interface KpiCounts {
   winners: number;
@@ -219,6 +220,12 @@ export class TradesPage {
     return `${formatDate(firstEnteredAt)} — ${formatDate(lastEnteredAt)}`;
   });
 
+  /** Periodo que filtra la lista, para nombrarlo si queda vacía; null sin filtro de fecha. */
+  protected readonly filteredPeriod = computed(() => {
+    const { month, from } = this.trades.filters();
+    return month ? monthYearLabel(month).toLowerCase() : (yearFromIso(from)?.toString() ?? null);
+  });
+
   protected readonly lastImport = computed(() => 'unos minutos');
 
   /** Neto acumulado por día operado; con menos de dos puntos dibuja una línea plana. */
@@ -353,6 +360,12 @@ export class TradesPage {
 
   closeViewer(): void {
     this.viewerOpen.set(false);
+  }
+
+  /** Quita el filtro de fecha y conserva los demás. */
+  protected showAnyDate(): void {
+    this.trades.setPeriod({});
+    void this.trades.load();
   }
 
   /** Cambia de página y cierra el detalle, cuyo trade ya no estará en la lista. */

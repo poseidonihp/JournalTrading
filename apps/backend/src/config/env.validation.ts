@@ -44,9 +44,13 @@ const envSchema = z
     OPENAI_API_KEY: z.string().optional(),
     OPENAI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
     OPENAI_MODEL: z.string().optional(),
-    OPENAI_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+    // Vacío: no se envía y decide el proveedor. Cada modelo acepta un subconjunto.
+    OPENAI_REASONING_EFFORT: z
+      .enum(['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'])
+      .default(''),
+    OPENAI_TIMEOUT_MS: z.coerce.number().int().positive().default(90_000),
     OPENAI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
-    OPENAI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(3000),
+    OPENAI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(8000),
     MENTOR_MIN_TRADES: z.coerce.number().int().positive().default(20),
     MENTOR_MAX_DIGEST_CHARS: z.coerce.number().int().positive().default(240_000),
     MENTOR_DAILY_LIMIT: z.coerce.number().int().positive().default(20),

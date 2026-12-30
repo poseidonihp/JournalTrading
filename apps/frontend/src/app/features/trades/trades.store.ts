@@ -13,6 +13,7 @@ import {
 import { ApiClient } from '../../core/http/api.client';
 import { AccountsStore } from '../../core/accounts/accounts.store';
 import { NotificationService } from '../../core/notifications/notification.service';
+import { yearRange } from '../../shared/months';
 
 export type ClientTradeFilters = Partial<
   Pick<
@@ -58,6 +59,22 @@ const emptySummary: TradeListSummary = {
   equityCurve: [zeroMoney],
 };
 
+/**
+ * Periodo con el que abre el listado: el año en curso.
+ * @returns {ITradePeriod}
+ */
+export function defaultTradePeriod(): ITradePeriod {
+  return yearRange(new Date().getFullYear());
+}
+
+/**
+ * Filtros de partida del listado, sin más criterio que el periodo.
+ * @returns {ClientTradeFilters}
+ */
+function defaultFilters(): ClientTradeFilters {
+  return { page: 1, pageSize: DEFAULT_PAGE_SIZE, ...defaultTradePeriod() };
+}
+
 export type { TradeSort };
 export type TradeDensity = 'compact' | 'cozy' | 'roomy';
 export const TRADE_SORTS: readonly TradeSort[] = TradeSortEnum.options;
@@ -74,7 +91,7 @@ export class TradesStore {
   private readonly _summary = signal<TradeListSummary>(emptySummary);
   private readonly _loading = signal<boolean>(false);
   private readonly _error = signal<string | null>(null);
-  private readonly _filters = signal<ClientTradeFilters>({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
+  private readonly _filters = signal<ClientTradeFilters>(defaultFilters());
   private readonly _sort = signal<TradeSort>('recent');
   private readonly _density = signal<TradeDensity>('cozy');
 
@@ -161,8 +178,9 @@ export class TradesStore {
     }));
   }
 
+  /** Quita los filtros y vuelve al año en curso. */
   clearFilters(): void {
-    this._filters.set({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
+    this._filters.set(defaultFilters());
   }
 
   setPage(page: number): void {

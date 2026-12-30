@@ -1,0 +1,87 @@
+<section class="card-panel exec" data-test="section-execution-mentor">
+  <header class="exec-head">
+    <div class="uplabel">Ejecución</div>
+    <h2 class="serif exec-title">Riesgo y recorrido</h2>
+    <span class="exec-window">{{ evidence().label }} · {{ coverage().trades }} trades</span>
+  </header>
+
+  @if (risk(); as data) {
+    <dl class="exec-stats" data-test="list-risk-mentor">
+      <div>
+        <dt>R medio por trade</dt>
+        <dd [class.positive]="data.avgR > 0" [class.negative]="data.avgR < 0">
+          {{ formatR(data.avgR) }}
+        </dd>
+      </div>
+      <div>
+        <dt>Ganador medio</dt>
+        <dd>{{ formatR(data.avgWinR) }}</dd>
+      </div>
+      <div>
+        <dt>Perdedor medio</dt>
+        <dd>{{ formatR(data.avgLossR) }}</dd>
+      </div>
+      <div>
+        <dt>Target planeado</dt>
+        <dd>{{ formatR(data.avgPlannedReward) }}</dd>
+      </div>
+      <div>
+        <dt>Stops excedidos</dt>
+        <dd>{{ data.stopsExceeded }}</dd>
+      </div>
+      <div>
+        <dt>Riesgo medio / máximo</dt>
+        <dd>{{ formatUsd(data.avgRiskMoney) }} / {{ formatUsd(data.maxRiskMoney) }}</dd>
+      </div>
+    </dl>
+    <p class="exec-foot">
+      Medido en {{ coverage().withRisk }} de {{ coverage().trades }} trades con entrada y stop
+      planeado.
+    </p>
+  } @else {
+    <p class="exec-missing" data-test="label-riskcoverage-mentor">
+      <strong>{{ coverage().withRisk }} de {{ coverage().trades }}</strong> trades tienen precio de
+      entrada y stop planeado. Con al menos {{ minimumSample }} verás tu resultado en R y si
+      respetas el stop.
+    </p>
+  }
+
+  @if (excursion(); as data) {
+    <dl class="exec-stats" data-test="list-excursion-mentor">
+      <div>
+        <dt>Recorrido aprovechado</dt>
+        <dd>{{ formatPct(data.winnersCapturePct) }}</dd>
+      </div>
+      <div>
+        <dt>Perdedores que iban a favor</dt>
+        <dd>
+          @if (data.losersOnceGreen === null) {
+            —
+          } @else {
+            {{ data.losersOnceGreen }} de {{ data.losers }}
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>MAE medio ganadores</dt>
+        <dd>{{ formatPoints(data.avgMaeWinners) }}</dd>
+      </div>
+      <div>
+        <dt>MAE medio perdedores</dt>
+        <dd>{{ formatPoints(data.avgMaeLosers) }}</dd>
+      </div>
+    </dl>
+    <p class="exec-foot">
+      Medido en {{ coverage().withMfe }} trades con MFE y {{ coverage().withMae }} con MAE.
+      @if (coverage().withMfe < minimumSample || coverage().withMae < minimumSample) {
+        Cada dato necesita al menos {{ minimumSample }} trades.
+      }
+    </p>
+  } @else {
+    <p class="exec-missing" data-test="label-excursioncoverage-mentor">
+      <strong>{{ coverage().withMfe }} de {{ coverage().trades }}</strong> trades tienen MFE y
+      <strong>{{ coverage().withMae }}</strong> tienen MAE. Con al menos {{ minimumSample }} verás
+      cuánto devuelves y si sales antes de tiempo.
+    </p>
+  }
+</section>

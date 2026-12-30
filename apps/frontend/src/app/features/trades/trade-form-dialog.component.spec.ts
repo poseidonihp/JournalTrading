@@ -92,6 +92,32 @@ const clearedPriceFields = {
   mfe: null,
 };
 
+const contractsSelector = '[formcontrolname="contracts"]';
+const netOverrideSelector = '[aria-label="Neto manual (USD)"]';
+const commissionSelector = '[formcontrolname="commission"]';
+const pricedContracts = 2;
+const oldRate = 0.5;
+const storedCommission = oldRate * pricedContracts;
+const updatedContracts = 3;
+
+/** Trade guardado con otra tarifa y otro valor por punto que los del catálogo actual. */
+const tradeWithOldRates: Trade = {
+  ...tradeWithoutPrices,
+  contracts: pricedContracts,
+  pointValueSnapshot: '1',
+  gross: '20.00',
+  commission: storedCommission.toFixed(2),
+  net: '19.00',
+};
+
+/** Neto guardado cuando la comisión de 0.625 se redondeó después de restarla. */
+const tradeWithRoundedNet: Trade = {
+  ...tradeWithoutPrices,
+  gross: '20.00',
+  commission: '0.63',
+  net: '19.38',
+};
+
 type DialogHarness = {
   fixture: ComponentFixture<TradeFormDialogComponent>;
   host: HTMLElement;
@@ -227,6 +253,106 @@ describe('TradeFormDialogComponent — check de precios y excursión', () => {
 
     expect(harness.trades.create).toHaveBeenCalledWith(
       expect.objectContaining({ entryPrice: '21000.5', exitPrice: null, mae: null }),
+    );
+  });
+});
+
+describe('TradeFormDialogComponent — importes de un trade existente', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  /**
+   * Escribe en un input del diálogo y espera el re-render.
+   * @param harness - Diálogo montado
+   * @param selector - Selector CSS del input
+   * @param value - Texto a escribir
+   * @returns {Promise<void>}
+   */
+  async function typeInto(
+    { fixture, host }: DialogHarness,
+    selector: string,
+    value: string,
+  ): Promise<void> {
+    const input = requireInput(host, selector);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  }
+
+  it('cambiar contratos usa la tarifa del trade, no la del catálogo', async () => {
+    const harness = await mountDialog(tradeWithOldRates);
+
+    await typeInto(harness, contractsSelector, String(updatedContracts));
+
+    expect(Number(requireInput(harness.host, commissionSelector).value)).toBe(
+      oldRate * updatedContracts,
+    );
+  });
+
+  it('la vista previa muestra el bruto guardado aunque cambie el catálogo', async () => {
+    const { host } = await mountDialog(tradeWithOldRates);
+
+    expect(host.querySelector('.stats')?.textContent).toContain('20.00');
+  });
+
+  it('un trade nuevo usa la tarifa vigente del instrumento', async () => {
+    const harness = await mountDialog(null);
+
+    await typeInto(harness, contractsSelector, String(updatedContracts));
+
+    expect(Number(requireInput(harness.host, commissionSelector).value)).toBeCloseTo(
+      Number(instrument.defaultCommissionPerContract) * updatedContracts,
+    );
+  });
+
+  it('un neto manual sobrevive a abrir y guardar', async () => {
+    const harness = await mountDialog({ ...tradeWithOldRates, net: '15.00' });
+
+    await harness.fixture.componentInstance.submit();
+
+    expect(harness.trades.update).toHaveBeenCalledWith(
+      tradeId,
+      expect.objectContaining({ netOverride: '15' }),
+    );
+  });
+
+  it('un centavo de redondeo no se toma por un neto manual', async () => {
+    const harness = await mountDialog(tradeWithRoundedNet);
+
+    expect(harness.host.querySelector(netOverrideSelector)).toBeNull();
+    expect(harness.host.querySelector('.stats')?.textContent).toContain('19.38');
+
+    await typeInto(harness, contractsSelector, String(updatedContracts));
+    expect(harness.host.querySelector('.stats')?.textContent).toContain('58.11');
+    await harness.fixture.componentInstance.submit();
+
+    expect(harness.trades.update).toHaveBeenCalledWith(
+      tradeId,
+      expect.objectContaining({ contracts: updatedContracts, netOverride: null }),
+    );
+  });
+
+  it('dos centavos de diferencia sí son un neto manual', async () => {
+    const { host } = await mountDialog({ ...tradeWithRoundedNet, net: '19.39' });
+
+    expect(requireInput(host, netOverrideSelector).value).toBe('19.39');
+  });
+
+  it('la vista previa resta la comisión en centavos, como el backend', async () => {
+    const harness = await mountDialog({ ...tradeWithoutPrices, commission: '0.50', net: '19.50' });
+
+    await typeInto(harness, commissionSelector, '0.625');
+
+    expect(harness.host.querySelector('.stats')?.textContent).toContain('19.37');
+  });
+
+  it('sin neto manual guarda sin override y con la comisión original', async () => {
+    const harness = await mountDialog(tradeWithOldRates);
+
+    await harness.fixture.componentInstance.submit();
+
+    expect(harness.trades.update).toHaveBeenCalledWith(
+      tradeId,
+      expect.objectContaining({ commission: String(storedCommission), netOverride: null }),
     );
   });
 });

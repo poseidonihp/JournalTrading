@@ -18,13 +18,15 @@ import { MonthPickerComponent, type IMonthSelection } from '../../shared/ui/mont
 import { formatUsd } from '../../shared/format';
 import { MentorDigestComponent } from './mentor-digest.component';
 import { MentorEliminateComponent } from './mentor-eliminate.component';
+import { MentorExecutionComponent } from './mentor-execution.component';
+import { MentorFollowupComponent } from './mentor-followup.component';
 import { MentorHistoryComponent } from './mentor-history.component';
 import { MentorLeaksComponent } from './mentor-leaks.component';
 import { MentorVerdictComponent } from './mentor-verdict.component';
 import { MentorStore, type IMentorPeriod } from './mentor.store';
 
 const consentMessage =
-  'Para generar el análisis se enviarán al proveedor de IA los datos del periodo, incluidas las notas de tus trades y del notebook. El digest completo queda guardado en el historial. ¿Continuar?';
+  'Para generar el análisis se enviarán al proveedor de IA los datos del periodo, incluidas las notas de tus trades y del notebook. Si eliges un mes, también se envían los datos y las notas de los dos meses anteriores. El digest completo queda guardado en el historial. ¿Continuar?';
 
 /**
  * Mentor Mode: el digest determinista con una nota del coach encima. La
@@ -42,8 +44,10 @@ const consentMessage =
     SubmitButtonComponent,
     MonthPickerComponent,
     MentorVerdictComponent,
+    MentorFollowupComponent,
     MentorEliminateComponent,
     MentorLeaksComponent,
+    MentorExecutionComponent,
     MentorDigestComponent,
     MentorHistoryComponent,
   ],
@@ -74,6 +78,7 @@ export class MentorPage implements OnInit {
   protected readonly blocked = this.store.blocked;
 
   protected readonly overall = computed(() => this.digest()?.overall ?? null);
+  protected readonly evidence = computed(() => this.digest()?.evidence ?? null);
   protected readonly periodLabel = computed(() => this.digest()?.period.label ?? '—');
   protected readonly activeReportId = computed(() => this.report()?.id ?? null);
 
@@ -174,7 +179,7 @@ export class MentorPage implements OnInit {
       return true;
     }
     return this.confirm.ask({
-      message: `Ya existe un informe de ${digest.period.label}. Si los datos no cambiaron se reutiliza sin coste; si cambiaron, se generará uno nuevo.`,
+      message: `Ya existe un informe de ${digest.period.label}. Si no cambiaron ni los datos ni el modelo, se reutiliza sin coste; si no, se generará uno nuevo.`,
       title: 'Regenerar análisis',
       confirmLabel: 'Generar',
     });

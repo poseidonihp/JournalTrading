@@ -60,6 +60,18 @@ export const enumLabels = {
     MEDIUM: 'Media',
     LOW: 'Baja',
   },
+  /** Si el patrón de un bucket del mentor se distingue del azar. */
+  mentorSignal: {
+    CLEAR: 'Señal clara',
+    UNCLEAR: 'Indicio',
+  },
+  /** Cumplimiento de una regla del informe anterior del mentor. */
+  mentorFollowUp: {
+    KEPT: 'Cumplida',
+    PARTIAL: 'A medias',
+    BROKEN: 'Incumplida',
+    UNKNOWN: 'Sin veredicto',
+  },
   /** Unidad en la que se miden los puntos según la categoría del instrumento. */
   pointsUnit: {
     FUTURE: 'pts',

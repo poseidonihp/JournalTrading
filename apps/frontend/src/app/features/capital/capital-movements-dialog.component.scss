@@ -10,3 +10,16 @@
 .movements-rows {
   border-color: var(--qp-line);
 }
+.opening-hint,
+.movement-scheduled {
+  color: var(--qp-mute-2);
+}
+.opening-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.opening-field {
+  flex: 1 1 180px;
+}

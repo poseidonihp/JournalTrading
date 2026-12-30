@@ -6,6 +6,8 @@ import {
   confidenceLabel,
   formatPct,
   formatPf,
+  signalClass,
+  signalLabel,
   winRateClass,
 } from './mentor.labels';
 
@@ -36,6 +38,8 @@ export class MentorDigestComponent {
   protected readonly winRateClass = winRateClass;
   protected readonly confidenceLabel = confidenceLabel;
   protected readonly confidenceClass = confidenceClass;
+  protected readonly signalLabel = signalLabel;
+  protected readonly signalClass = signalClass;
 
   private readonly requested = signal<MentorDimensionId | null>(null);
 

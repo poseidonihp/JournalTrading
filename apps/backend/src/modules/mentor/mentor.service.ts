@@ -45,6 +45,9 @@ const costDecimals = 6;
 /** Espera máxima a que otro request termine el mismo informe. */
 const raceWaitAttempts = 20;
 const raceWaitMs = 500;
+/** Margen tras el timeout para dar por muerta una reserva PENDING. */
+const stalePendingMarginMinutes = 5;
+const msPerMinute = 60_000;
 
 /**
  * Orquesta Mentor Mode: digest determinista, cache por hash, límite de gasto y
@@ -160,9 +163,10 @@ export class MentorService {
       month: dto.month,
       year: dto.year,
     });
-    this.assertGeneratable(digest);
+    this._assertGeneratable(digest);
 
-    const hash = digestHash(digest);
+    await this._releaseStalePending(userId);
+    const hash = digestHash(digest, this.openai.fingerprint());
     const cached = await this.prisma.mentorReport.findFirst({
       where: { userId, ...identityWhere(digest, hash), status: { not: 'FAILED' } },
     });
@@ -211,24 +215,45 @@ export class MentorService {
   }
 
   /**
+   * Borra las reservas que un proceso caído dejó sin terminar.
+   * @private
+   * @param {string} userId - Usuario autenticado
+   * @returns {Promise<void>}
+   */
+  private async _releaseStalePending(userId: string): Promise<void> {
+    const timeoutMs = this.config.get('OPENAI_TIMEOUT_MS', { infer: true });
+    const staleAfterMs = timeoutMs + stalePendingMarginMinutes * msPerMinute;
+    const createdAt = { lt: new Date(Date.now() - staleAfterMs) };
+    await this.prisma.mentorReport.deleteMany({
+      where: { status: 'PENDING', createdAt, userId },
+    });
+  }
+
+  /**
    * Comprueba las precondiciones antes de gastar una llamada.
    * @private
    * @param {MentorDigest} digest - Digest recién calculado
    * @returns {void}
    */
-  private assertGeneratable(digest: MentorDigest): void {
+  private _assertGeneratable(digest: MentorDigest): void {
     if (digest.mixedCurrencies) {
       throw new UnprocessableEntityException({
         code: 'MIXED_CURRENCIES',
         message: 'El alcance mezcla monedas distintas: elige una cuenta para generar el análisis',
       });
     }
-    const minTrades = this.config.get('MENTOR_MIN_TRADES', { infer: true });
-    if (digest.overall.trades < minTrades) {
+    if (digest.overall.trades === 0) {
       throw new UnprocessableEntityException({
         code: mentorNotEnoughTradesCode,
-        message: `Se necesitan al menos ${minTrades} trades en el periodo para generar un análisis`,
-        minTrades
+        message: 'No hay trades en el periodo elegido',
+      });
+    }
+    const minTrades = this.config.get('MENTOR_MIN_TRADES', { infer: true });
+    if (digest.evidence.trades < minTrades) {
+      throw new UnprocessableEntityException({
+        code: mentorNotEnoughTradesCode,
+        message: `Se necesitan al menos ${minTrades} trades de evidencia para generar un análisis.`,
+        minTrades,
       });
     }
   }

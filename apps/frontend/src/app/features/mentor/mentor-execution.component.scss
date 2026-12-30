@@ -1,0 +1,74 @@
+:host {
+  display: block;
+}
+
+.exec {
+  padding: 20px;
+}
+
+.exec-head {
+  margin-bottom: 12px;
+}
+
+.exec-title {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.exec-window,
+.exec-foot {
+  font-size: 11px;
+  color: var(--qp-mute-2);
+}
+
+.exec-foot {
+  margin: 8px 0 0;
+}
+
+.exec-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.exec-stats dt {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--qp-mute-2);
+}
+
+.exec-stats dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exec-missing {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--qp-mute);
+}
+
+.exec-missing strong {
+  color: var(--qp-ink-soft);
+}
+
+.exec-foot + .exec-stats,
+.exec-foot + .exec-missing,
+.exec-missing + .exec-stats,
+.exec-missing + .exec-missing {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--qp-line);
+}
+
+.positive {
+  color: var(--qp-sage);
+}
+
+.negative {
+  color: var(--qp-clay);
+}

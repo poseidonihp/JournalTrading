@@ -1,9 +1,16 @@
 import { Prisma } from '../../prisma/client';
-import type { MentorBucket, MentorConfidence, MentorDimension } from '@journal/shared-types';
+import {
+  mentorMinimumSample,
+  type MentorBucket,
+  type MentorConfidence,
+  type MentorDimension,
+  type MentorSignal,
+} from '@journal/shared-types';
 import {
   accumulate,
   averageMoney,
   expectancyOf,
+  expectancyRangeOf,
   money,
   newAccumulator,
   percentOf,
@@ -18,13 +25,14 @@ import {
 export interface IDimensionDefinition {
   id: MentorDimension['id'];
   label: string;
+  /** false si el grupo sólo se conoce al cerrar el trade. */
+  actionable: boolean;
   bucketOf: (trade: IDigestTrade) => string;
   labelOf: (key: string) => string;
   order?: (a: string, b: string) => number;
 }
 
 const highConfidenceTrades = 30;
-const mediumConfidenceTrades = 10;
 /** Por encima de esta cuota del P&L absoluto, un solo trade explica el bucket. */
 const concentrationDegradePct = 50;
 
@@ -55,7 +63,12 @@ export function buildDimension(
     .map(([key, acc]) => toBucket(key, definition.labelOf(key), acc, absTotal));
 
   assertPartition(definition.id, buckets, trades.length);
-  return { id: definition.id, label: definition.label, buckets };
+  return {
+    id: definition.id,
+    label: definition.label,
+    actionable: definition.actionable,
+    buckets,
+  };
 }
 
 /**
@@ -73,6 +86,7 @@ function toBucket(
   absTotal: Prisma.Decimal,
 ): MentorBucket {
   const concentration = percentOf(acc.maxAbsNet.toNumber(), acc.absNet.toNumber());
+  const range = expectancyRangeOf(acc);
   return {
     key,
     label,
@@ -88,8 +102,26 @@ function toBucket(
     profitFactor: profitFactorOf(acc.winSum, acc.lossSum),
     sharePct: percentOf(acc.absNet.toNumber(), absTotal.toNumber()),
     topTradeConcentrationPct: concentration,
+    expectancyRange: range && { low: money(range.low), high: money(range.high) },
     confidence: confidenceOf(acc.trades, concentration),
+    signal: signalOf(acc.trades, range),
   };
+}
+
+/**
+ * Señal clara sólo con muestra suficiente y un rango que excluye el cero.
+ * @param {number} trades - Trades del grupo
+ * @param {{ low: Prisma.Decimal; high: Prisma.Decimal } | null} range - Rango del neto medio
+ * @returns {MentorSignal}
+ */
+export function signalOf(
+  trades: number,
+  range: { low: Prisma.Decimal; high: Prisma.Decimal } | null,
+): MentorSignal {
+  if (!range || trades < mentorMinimumSample) {
+    return 'UNCLEAR';
+  }
+  return range.low.gt(0) || range.high.lt(0) ? 'CLEAR' : 'UNCLEAR';
 }
 
 /**
@@ -133,7 +165,7 @@ function baseConfidence(trades: number): MentorConfidence {
   if (trades >= highConfidenceTrades) {
     return 'HIGH';
   }
-  return trades >= mediumConfidenceTrades ? 'MEDIUM' : 'LOW';
+  return trades >= mentorMinimumSample ? 'MEDIUM' : 'LOW';
 }
 
 function defaultOrder(a: string, b: string): number {

@@ -16,6 +16,7 @@ import type {
 } from '@journal/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LocalDiskDriver } from '../../storage/local-disk.driver';
+import { resolveTradeMoney, toCents } from './trades.money';
 import { summarizeTrades } from './trades.summary';
 
 const DEFAULT_COMMISSION = '0';
@@ -119,12 +120,14 @@ export class TradesService {
 
     const pointValue = new Prisma.Decimal(instrument.pointValue);
     const points = new Prisma.Decimal(dto.pointsTotal);
-    const commission = new Prisma.Decimal(
-      dto.commission ?? this._defaultCommissionFor(instrument, dto.contracts),
+    const commission = toCents(
+      new Prisma.Decimal(dto.commission ?? this._defaultCommissionFor(instrument, dto.contracts)),
     );
-    const gross = dto.grossOverride
-      ? new Prisma.Decimal(dto.grossOverride)
-      : points.mul(pointValue).mul(dto.contracts);
+    const gross = toCents(
+      dto.grossOverride
+        ? new Prisma.Decimal(dto.grossOverride)
+        : points.mul(pointValue).mul(dto.contracts),
+    );
     const net = dto.netOverride ? new Prisma.Decimal(dto.netOverride) : gross.minus(commission);
 
     const durationSeconds = TradesService._diffSeconds(dto.enteredAt, dto.exitedAt);
@@ -187,12 +190,7 @@ export class TradesService {
 
     const nextContracts = dto.contracts ?? current.contracts;
     const nextPoints = new Prisma.Decimal(dto.pointsTotal ?? current.pointsTotal);
-    const pointValue = new Prisma.Decimal(instrument.pointValue);
-    const nextCommission = new Prisma.Decimal(dto.commission ?? current.commission.toString());
-    const gross = dto.grossOverride
-      ? new Prisma.Decimal(dto.grossOverride)
-      : nextPoints.mul(pointValue).mul(nextContracts);
-    const net = dto.netOverride ? new Prisma.Decimal(dto.netOverride) : gross.minus(nextCommission);
+    const money = resolveTradeMoney(current, dto, instrument);
 
     const enteredAt = dto.enteredAt ? new Date(dto.enteredAt) : current.enteredAt;
     const exitedAt = dto.exitedAt ? new Date(dto.exitedAt) : current.exitedAt;
@@ -221,10 +219,10 @@ export class TradesService {
         plannedTarget: TradesService._keepOrReplace(dto.plannedTarget, current.plannedTarget),
         mae: TradesService._keepOrReplace(dto.mae, current.mae),
         mfe: TradesService._keepOrReplace(dto.mfe, current.mfe),
-        pointValueSnapshot: pointValue.toString(),
-        gross: gross.toFixed(2),
-        commission: nextCommission.toFixed(2),
-        net: net.toFixed(2),
+        pointValueSnapshot: money.pointValue.toString(),
+        gross: money.gross.toFixed(2),
+        commission: money.commission.toFixed(2),
+        net: money.net.toFixed(2),
         notes: dto.notes === undefined ? current.notes : dto.notes,
       },
       include: TRADE_INCLUDE,

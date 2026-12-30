@@ -5,11 +5,12 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Loader, TrendingDown } from 'lucide-angular';
-import { breakEvenPointsThreshold, type Account, type YearlyMonth } from '@journal/shared-types';
+import { breakEvenPointsThreshold, type YearlyMonth } from '@journal/shared-types';
 import { AccountsStore } from '../../core/accounts/accounts.store';
 import { InsightsStore } from '../dashboard/insights.store';
 import { KpiCardsComponent } from '../dashboard/kpi-cards.component';
@@ -23,7 +24,7 @@ import {
   MonthPickerComponent,
   type IMonthSelection,
 } from '../../shared/ui/month-picker.component';
-import { monthKey, monthNames, yearRange, yearsFromMonthKeys } from '../../shared/months';
+import { monthKey, monthNames, selectableYears, yearRange } from '../../shared/months';
 import { formatUsd } from '../../shared/format';
 
 const percentFactor = 100;
@@ -53,9 +54,13 @@ export class ReportsPage implements OnInit {
   protected readonly timeMode = signal<'hour' | 'weekday'>('hour');
   protected readonly monthNames = monthNames;
 
-  /** Filtro del drawdown: sin año es todo el histórico, sin mes es el año completo. */
-  protected readonly drawdownYear = signal<number | null>(null);
-  protected readonly drawdownMonth = signal<number | null>(null);
+  /** Año del drawdown: sigue al de la página; null es todo el histórico. */
+  protected readonly drawdownYear = linkedSignal<number | null>(() => this.year());
+  /** Mes del drawdown: null es el año completo, y vuelve ahí al cambiar de año. */
+  protected readonly drawdownMonth = linkedSignal<number, number | null>({
+    source: this.year,
+    computation: () => null,
+  });
   protected readonly monthKeys = this.insights.availableMonths;
   protected readonly breakEvenHint = `Break-even: movimiento dentro de ±${breakEvenPointsThreshold} puntos. No cuentan en el win rate ni en el profit factor.`;
 
@@ -99,33 +104,23 @@ export class ReportsPage implements OnInit {
     return `${label} · ${formatUsd(worst.net)}`;
   });
 
-  protected readonly availableYears = computed(() => {
-    const years = new Set<number>(yearsFromMonthKeys(this.insights.availableMonths()));
-    years.add(new Date().getFullYear());
-    years.add(this.year());
-    return Array.from(years).sort((a, b) => b - a);
-  });
+  protected readonly availableYears = computed(() =>
+    selectableYears(this.insights.availableMonths(), this.year()),
+  );
 
   protected readonly yearMonths = computed(() => this.yearly()?.months ?? []);
   protected readonly yearTotals = computed(() => this.yearly()?.totals ?? null);
 
-  /** Cuentas que entran en el capital de referencia: la seleccionada, o todas en modo «ALL». */
-  private readonly capitalScope = computed<Account[]>(() => {
-    if (this.accounts.selectedId() === 'ALL') {
-      return this.accounts.accounts();
-    }
-    const selected = this.accounts.selected();
-    return selected ? [selected] : [];
-  });
+  protected readonly capitalYear = this.reports.capitalYear;
 
   /**
-   * Capital aportado (inicial + aportes − retiros) del alcance de cuentas actual.
-   * Es la misma base que usa `journal-capital-summary`, así que los porcentajes
-   * de la tabla son consistentes con la variación que se muestra arriba.
+   * Base de los porcentajes: la del año que muestra la tabla.
+   * Vale 0 mientras llega el capital de otro año, para no mezclarlos.
    */
-  private readonly contributedCapital = computed(() =>
-    this.capitalScope().reduce((total, account) => total + Number(account.contributedCapital), 0),
-  );
+  private readonly capitalBase = computed(() => {
+    const capital = this.capitalYear();
+    return capital && capital.year === this.yearly()?.year ? Number(capital.base) : 0;
+  });
 
   protected readonly series = computed(() => {
     const r = this.report();
@@ -184,6 +179,10 @@ export class ReportsPage implements OnInit {
     effect(() => {
       this.accounts.selectedId();
       void this.reports.loadYearKpis(this.year());
+    });
+    effect(() => {
+      this.accounts.selectedId();
+      void this.reports.loadCapitalYear(this.year());
     });
   }
 
@@ -244,13 +243,13 @@ export class ReportsPage implements OnInit {
   }
 
   /**
-   * Porcentaje que representa el neto de un mes (o del año) sobre el capital
-   * aportado: negativo cuando el periodo perdió dinero.
+   * Porcentaje del neto de un mes, o del año, sobre el capital de ese año.
+   * Es negativo cuando el periodo perdió dinero.
    * @param {string} net - Neto del periodo
    * @returns {string}
    */
   protected formatCapitalPct(net: string): string {
-    const capital = this.contributedCapital();
+    const capital = this.capitalBase();
     const value = Number(net);
     if (capital === 0 || Number.isNaN(value) || value === 0) {
       return '—';
@@ -266,7 +265,7 @@ export class ReportsPage implements OnInit {
    * @returns {string}
    */
   protected capitalPctClass(net: string): string {
-    const capital = this.contributedCapital();
+    const capital = this.capitalBase();
     const value = Number(net);
     if (capital === 0 || Number.isNaN(value) || value === 0) {
       return '';

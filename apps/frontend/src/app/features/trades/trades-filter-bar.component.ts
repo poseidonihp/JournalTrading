@@ -11,6 +11,7 @@ import {
   TRADE_DENSITIES,
   TRADE_SORTS,
   TradesStore,
+  defaultTradePeriod,
   type ClientTradeFilters,
   type ITradePeriod,
   type TradeDensity,
@@ -121,11 +122,12 @@ export class TradesFilterBarComponent implements OnInit {
     return enumLabels.exitReason[r];
   }
 
+  /** Hay algo que limpiar: un filtro, o un periodo distinto del inicial. */
   hasActive(): boolean {
     const f = this.store.filters();
     return [
       f.month,
-      f.from,
+      f.from !== defaultTradePeriod().from,
       f.instrumentId,
       f.tradeTypeId,
       f.direction,

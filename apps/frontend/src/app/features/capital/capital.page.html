@@ -235,6 +235,7 @@
                           inputmode="decimal"
                           [ngModel]="editInitial()"
                           (ngModelChange)="editInitial.set($event)"
+                          data-test="input-initialbalance-editor"
                           class="px-2 py-1 rounded border text-sm w-32 text-right"
                           style="background: var(--qp-bg); border-color: var(--qp-line)"
                           aria-label="Capital inicial"
@@ -271,7 +272,8 @@
                             type="text"
                             inputmode="decimal"
                             [ngModel]="editFeeAmount()"
-                            (ngModelChange)="editFeeAmount.set($event)"
+                            (ngModelChange)="setEditFeeAmount(a, $event)"
+                            data-test="input-feeamount-editor"
                             class="px-2 py-1 rounded border text-xs w-24 text-right"
                             style="background: var(--qp-bg); border-color: var(--qp-line)"
                             aria-label="Monto del fee"
@@ -325,7 +327,12 @@
                       </label>
                     </td>
                     <td class="py-2 pr-3 text-right">
-                      <button type="button" class="pill pill-solid text-xs" (click)="saveEdit(a)">
+                      <button
+                        type="button"
+                        class="pill pill-solid text-xs"
+                        data-test="button-save-editor"
+                        (click)="saveEdit(a)"
+                      >
                         <lucide-icon [name]="iconSave" class="h-3.5 w-3.5"></lucide-icon>
                         Guardar
                       </button>
@@ -402,6 +409,7 @@
                       <button
                         type="button"
                         class="icon-btn"
+                        data-test="action-edit-page"
                         (click)="startEdit(a)"
                         aria-label="Editar"
                       >

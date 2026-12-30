@@ -4,6 +4,7 @@ import {
   MentorAdviceStructureSchema,
   mentorAdviceLimits,
   type MentorAdvice,
+  type MentorBucket,
   type MentorDigest,
   type MentorRef,
 } from '@journal/shared-types';
@@ -25,6 +26,15 @@ export function normalizeAdvice(raw: string, digest: MentorDigest): MentorAdvice
   }
 
   const known = knownBuckets(digest);
+  const reliable = reliableBuckets(digest);
+  const actionable = new Set(
+    digest.dimensions.filter(dimension => dimension.actionable).map(dimension => dimension.id),
+  );
+  const candidates = new Set(
+    digest.eliminateCandidates.map(({ dimensionId, bucketKey }) =>
+      refKey({ dimensionId, bucketKey }),
+    ),
+  );
   const draft = parsed.data;
   const advice: MentorAdvice = {
     diagnosis: {
@@ -32,17 +42,16 @@ export function normalizeAdvice(raw: string, digest: MentorDigest): MentorAdvice
       refs: keepKnownRefs(draft.diagnosis.refs, known),
     },
     leaks: draft.leaks
-      .filter(leak => known.has(refKey(leak)))
+      .filter(leak => reliable.has(refKey(leak)))
       .slice(0, mentorAdviceLimits.maxLeaks)
       .map(leak => ({ ...leak, text: clamp(leak.text, mentorAdviceLimits.leakChars) })),
     eliminate: draft.eliminate
-      .filter(item => known.has(refKey(item)))
+      .filter(item => candidates.has(refKey(item)))
       .slice(0, mentorAdviceLimits.maxEliminate)
       .map(item => ({ ...item, text: clamp(item.text, mentorAdviceLimits.eliminateChars) })),
-    rules: draft.rules.slice(0, mentorAdviceLimits.maxRules).map(rule => ({
-      text: clamp(rule.text, mentorAdviceLimits.ruleChars),
-      refs: keepKnownRefs(rule.refs, known),
-    })),
+    rules: draft.rules
+      .flatMap(rule => normalizeRule(rule, known, actionable))
+      .slice(0, mentorAdviceLimits.maxRules),
     focus: {
       text: clamp(draft.focus.text, mentorAdviceLimits.focusChars),
       refs: keepKnownRefs(draft.focus.refs, known),
@@ -59,17 +68,48 @@ export function normalizeAdvice(raw: string, digest: MentorDigest): MentorAdvice
 
 /** Claves `dimensionId::bucketKey` que existen de verdad en el digest. */
 export function knownBuckets(digest: MentorDigest): Set<string> {
-  const keys = new Set<string>();
-  for (const dimension of digest.dimensions) {
-    for (const bucket of dimension.buckets) {
-      keys.add(`${dimension.id}::${bucket.key}`);
-    }
-  }
-  return keys;
+  return bucketKeys(digest, () => true);
+}
+
+/** Buckets con muestra suficiente para presentarse como una fuga. */
+function reliableBuckets(digest: MentorDigest): Set<string> {
+  return bucketKeys(digest, bucket => bucket.confidence !== 'LOW');
+}
+
+function bucketKeys(digest: MentorDigest, accepts: (bucket: MentorBucket) => boolean): Set<string> {
+  return new Set(
+    digest.dimensions.flatMap(dimension =>
+      dimension.buckets
+        .filter(accepts)
+        .map(bucket => refKey({ dimensionId: dimension.id, bucketKey: bucket.key })),
+    ),
+  );
 }
 
 function refKey(ref: MentorRef): string {
   return `${ref.dimensionId}::${ref.bucketKey}`;
+}
+
+/**
+ * Descarta una regla que pide evitar o priorizar algo que se sabe al cerrar.
+ * Sin una referencia medible se conserva como consejo, pero no se le hará seguimiento.
+ * @param {MentorAdvice['rules'][number]} rule - Regla del modelo
+ * @param {Set<string>} known - Buckets que existen en el digest
+ * @param {Set<string>} actionable - Dimensiones que se conocen antes de cerrar
+ * @returns {MentorAdvice['rules']} La regla, o vacío si no se puede cumplir
+ */
+function normalizeRule(
+  rule: MentorAdvice['rules'][number],
+  known: Set<string>,
+  actionable: Set<string>,
+): MentorAdvice['rules'] {
+  const text = clamp(rule.text, mentorAdviceLimits.ruleChars);
+  const refs = keepKnownRefs(rule.refs, known);
+  if (rule.intent === 'OTHER' || refs.length === 0) {
+    return [{ intent: 'OTHER', text, refs }];
+  }
+  const measurable = refs.filter(ref => actionable.has(ref.dimensionId));
+  return measurable.length === 0 ? [] : [{ intent: rule.intent, refs: measurable, text }];
 }
 
 /** Una referencia inexistente no puede presentarse como evidencia: se descarta. */

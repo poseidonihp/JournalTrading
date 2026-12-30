@@ -3,6 +3,11 @@
     <div>
       <div class="uplabel">Impacto</div>
       <h2 class="serif elim-title">Qué eliminar</h2>
+      @if (digest(); as data) {
+        <span class="elim-window"
+          >{{ data.evidence.label }} · {{ data.evidence.trades }} trades</span
+        >
+      }
     </div>
     <p class="elim-disclaimer">
       Contrafáctico, no pronóstico: asume que el resto de la operativa no habría cambiado. Los netos
@@ -12,7 +17,7 @@
 
   @if (rows().length === 0) {
     <p class="elim-empty">
-      No hay ningún grupo perdedor con muestra suficiente en este periodo. Es una buena noticia.
+      No hay ningún grupo perdedor que puedas evitar con muestra suficiente. Es una buena noticia.
     </p>
   } @else {
     <journal-chart [options]="chartOptions()" [height]="chartHeight()" />
@@ -26,7 +31,7 @@
             <th scope="col" class="num">Neto actual</th>
             <th scope="col" class="num">Neto sin eso</th>
             <th scope="col" class="num">Δ</th>
-            <th scope="col">Confianza</th>
+            <th scope="col">Confianza y señal</th>
           </tr>
         </thead>
         <tbody>
@@ -54,6 +59,9 @@
                 <span [class]="confidenceClass(row.confidence)">{{
                   confidenceLabel(row.confidence)
                 }}</span>
+                @if (row.signal; as signal) {
+                  <span [class]="signalClass(signal)">{{ signalLabel(signal) }}</span>
+                }
               </td>
             </tr>
             @if (isExpanded(row) && row.bucket; as bucket) {
@@ -111,8 +119,9 @@
       </table>
     </div>
     <p class="elim-foot">
-      Los impactos no se suman entre dimensiones: «tras una pérdida» y «error emocional» se solapan.
-      Toca una fila para ver los números reales del grupo.
+      «Indicio» significa que el resultado todavía puede ser azar: pruébalo antes de adoptarlo como
+      regla. Los impactos no se suman entre dimensiones: «tras una pérdida» y «error emocional» se
+      solapan. Toca una fila para ver los números reales del grupo.
     </p>
   }
 </section>

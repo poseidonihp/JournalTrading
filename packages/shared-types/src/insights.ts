@@ -243,6 +243,18 @@ export const YearlyReportSchema = z.object({
 });
 export type YearlyReport = z.infer<typeof YearlyReportSchema>;
 
+/** Capital de un año concreto; lo que pase en años posteriores no lo modifica. */
+export const CapitalYearSchema = z.object({
+  year: z.number().int(),
+  openingBalance: z.string(),
+  deposits: z.string(),
+  withdrawals: z.string(),
+  base: z.string(),
+  net: z.string(),
+  closingBalance: z.string(),
+});
+export type CapitalYear = z.infer<typeof CapitalYearSchema>;
+
 // ---------------------------------------------------------------------------
 // Trade time performance — agregado por hora del día y día de la semana
 // ---------------------------------------------------------------------------

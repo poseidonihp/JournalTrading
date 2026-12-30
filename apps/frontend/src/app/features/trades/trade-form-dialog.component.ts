@@ -58,6 +58,14 @@ const priceDataFields = [
   'mfe',
 ] as const;
 
+const centsPerDollar = 100;
+
+/** Decimales que bastan para quitar el error binario antes de redondear a centavos. */
+const floatNoiseDecimals = 4;
+
+/** Diferencia de redondeo que puede tener un neto guardado sin ser manual. */
+const roundingGapCents = 1;
+
 interface PendingFile {
   file: File;
   previewUrl: string;
@@ -148,20 +156,25 @@ export class TradeFormDialogComponent implements OnInit {
   protected readonly exitBeforeEntry = signal<boolean>(false);
 
   protected readonly defaultCommission = computed(() => {
-    const instId = this.form.controls.instrumentId.value;
-    const inst = this.instrumentsStore.list().find(i => i.id === instId);
+    const per = this._commissionPerContract(this.form.controls.instrumentId.value);
     const contracts = this.form.controls.contracts.value;
-    if (!inst || !contracts) return 'Auto';
-    const per = Number(inst.defaultCommissionPerContract);
+    if (per === null || !contracts) {
+      return 'Auto';
+    }
     return formatUsd(per * contracts);
   });
 
   protected readonly calcGross = computed(() => {
-    const instId = this.formValue().instrumentId;
-    const inst = this.instrumentsStore.list().find(i => i.id === instId);
-    if (!inst) return 0;
-    const pv = Number(inst.pointValue);
-    return Number(this.formValue().pointsTotal) * pv * Number(this.formValue().contracts);
+    const { instrumentId, pointsTotal, contracts } = this.formValue();
+    const stored = this._storedTradeFor(instrumentId);
+    const samePosition =
+      stored?.contracts === Number(contracts) && Number(stored.pointsTotal) === Number(pointsTotal);
+    if (stored && samePosition) {
+      return Number(stored.gross);
+    }
+    const inst = this.instrumentsStore.list().find(i => i.id === instrumentId);
+    const pointValue = Number(stored?.pointValueSnapshot ?? inst?.pointValue ?? 0);
+    return Number(pointsTotal) * pointValue * Number(contracts);
   });
 
   protected readonly calcCommission = computed(() => {
@@ -169,10 +182,8 @@ export class TradeFormDialogComponent implements OnInit {
     if (explicit !== null && explicit !== undefined && !Number.isNaN(Number(explicit))) {
       return Number(explicit);
     }
-    const instId = this.formValue().instrumentId;
-    const inst = this.instrumentsStore.list().find(i => i.id === instId);
-    if (!inst) return 0;
-    return Number(inst.defaultCommissionPerContract) * Number(this.formValue().contracts);
+    const per = this._commissionPerContract(this.formValue().instrumentId) ?? 0;
+    return per * Number(this.formValue().contracts);
   });
 
   protected readonly calcNet = computed(() => {
@@ -180,7 +191,7 @@ export class TradeFormDialogComponent implements OnInit {
       const v = this.formValue().netOverride;
       return v !== null && v !== undefined ? Number(v) : 0;
     }
-    return this.calcGross() - this.calcCommission();
+    return this._calculatedNet(this.calcGross(), this.calcCommission());
   });
 
   protected readonly netClass = computed(() => {
@@ -274,14 +285,38 @@ export class TradeFormDialogComponent implements OnInit {
     this.formValue.set(this.form.getRawValue());
   }
 
+  /**
+   * Trade en edición si conserva su instrumento; null si es nuevo o lo cambió.
+   * @private
+   * @param {string} instrumentId - Instrumento elegido en el formulario
+   * @returns {Trade | null}
+   */
+  private _storedTradeFor(instrumentId: string): Trade | null {
+    const trade = this.data.trade;
+    return trade?.instrumentId === instrumentId ? trade : null;
+  }
+
+  /**
+   * Tarifa por contrato: la del propio trade al editarlo, o la vigente del instrumento.
+   * @private
+   * @param {string} instrumentId - Instrumento elegido en el formulario
+   * @returns {number | null}
+   */
+  private _commissionPerContract(instrumentId: string): number | null {
+    const stored = this._storedTradeFor(instrumentId);
+    if (stored) {
+      return Number(stored.commission) / stored.contracts;
+    }
+    const inst = this.instrumentsStore.list().find(i => i.id === instrumentId);
+    return inst ? Number(inst.defaultCommissionPerContract) : null;
+  }
+
   private _fillCommissionFromInstrument(): void {
-    const instId = this.form.controls.instrumentId.value;
-    const inst = this.instrumentsStore.list().find(i => i.id === instId);
+    const per = this._commissionPerContract(this.form.controls.instrumentId.value);
     const contracts = Number(this.form.controls.contracts.value);
-    if (!inst || !contracts) {
+    if (per === null || !contracts) {
       return;
     }
-    const per = Number(inst.defaultCommissionPerContract);
     this.form.controls.commission.setValue(Number((per * contracts).toFixed(4)));
   }
 
@@ -310,6 +345,7 @@ export class TradeFormDialogComponent implements OnInit {
         notes: trade.notes ?? '',
       });
       this.priceDataEnabled.set(priceDataFields.some(field => trade[field] !== null));
+      this._restoreNetOverride(trade);
     } else {
       const selectedAccountId = this.accountsStore.selectedId();
       const accountId =
@@ -327,6 +363,63 @@ export class TradeFormDialogComponent implements OnInit {
         exitedAt: nowLocal,
       });
     }
+  }
+
+  /**
+   * Marca el override cuando el neto guardado no es bruto menos comisión.
+   * @private
+   * @param {Trade} trade - Trade en edición
+   * @returns {void}
+   */
+  private _restoreNetOverride(trade: Trade): void {
+    if (!TradeFormDialogComponent._hasCalculatedNet(trade)) {
+      this.netOverrideEnabled.set(true);
+      this.form.controls.netOverride.setValue(Number(trade.net));
+    }
+  }
+
+  /**
+   * Neto que guardará el backend sin override: resta importes ya en centavos.
+   * @private
+   * @param {number} gross - Bruto de la vista previa
+   * @param {number} commission - Comisión de la vista previa
+   * @returns {number}
+   */
+  private _calculatedNet(gross: number, commission: number): number {
+    const grossCents = TradeFormDialogComponent._toCents(gross);
+    const commissionCents = TradeFormDialogComponent._toCents(commission);
+    const trade = this.data.trade;
+    const keepsStoredNet =
+      trade !== undefined &&
+      TradeFormDialogComponent._hasCalculatedNet(trade) &&
+      grossCents === TradeFormDialogComponent._toCents(Number(trade.gross)) &&
+      commissionCents === TradeFormDialogComponent._toCents(Number(trade.commission));
+    return keepsStoredNet ? Number(trade.net) : (grossCents - commissionCents) / centsPerDollar;
+  }
+
+  /**
+   * Indica si el neto guardado sale de bruto menos comisión, salvo redondeo.
+   * @private
+   * @param {Trade} trade - Trade guardado
+   * @returns {boolean}
+   */
+  private static _hasCalculatedNet(trade: Trade): boolean {
+    const calculated =
+      TradeFormDialogComponent._toCents(Number(trade.gross)) -
+      TradeFormDialogComponent._toCents(Number(trade.commission));
+    const gap = Math.abs(calculated - TradeFormDialogComponent._toCents(Number(trade.net)));
+    return gap <= roundingGapCents;
+  }
+
+  /**
+   * Convierte dólares a centavos enteros; el medio centavo se aleja del cero.
+   * @private
+   * @param {number} amount - Importe en dólares
+   * @returns {number}
+   */
+  private static _toCents(amount: number): number {
+    const cents = Number((Math.abs(amount) * centsPerDollar).toFixed(floatNoiseDecimals));
+    return Math.sign(amount) * Math.round(cents);
   }
 
   labelDirection(d: (typeof TradeDirectionEnum.options)[number]): string {

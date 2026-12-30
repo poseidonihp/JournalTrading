@@ -14,6 +14,7 @@ import {
   type Account,
   type CapitalMovement,
   type CapitalMovementType,
+  type CapitalYear,
   type CreateCapitalMovementDto,
 } from '@journal/shared-types';
 import { AccountsStore } from '../../core/accounts/accounts.store';
@@ -25,7 +26,10 @@ import { FieldComponent } from '../../shared/ui/field.component';
 import { ErrorBannerComponent } from '../../shared/ui/error-banner.component';
 import { SubmitButtonComponent } from '../../shared/ui/submit-button.component';
 import { dateInputToIsoUtc, formatDate, formatUsd, isoToDateInput } from '../../shared/format';
+import { upcomingYear } from '../../shared/months';
 
+const moneyDecimals = 2;
+const defaultType: CapitalMovementType = 'DEPOSIT';
 const movementTypes: CapitalMovementType[] = ['DEPOSIT', 'WITHDRAWAL'];
 
 /**
@@ -82,10 +86,17 @@ export class CapitalMovementsDialogComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
 
-  protected readonly draftType = signal<CapitalMovementType>('DEPOSIT');
+  protected readonly draftType = signal(defaultType);
   protected readonly draftAmount = signal('');
-  protected readonly draftDate = signal(isoToDateInput(new Date().toISOString()));
+  protected readonly draftDate = signal(CapitalMovementsDialogComponent._today());
   protected readonly draftNote = signal('');
+  /** El borrador viene de «Preparar ajuste»: su fecha y tipo no los eligió el usuario. */
+  private openingPrepared = false;
+
+  protected readonly openingYear = upcomingYear();
+  protected readonly openingIsProvisional = this.openingYear > new Date().getFullYear();
+  protected readonly openingTarget = signal('');
+  protected readonly capitalYear = signal<CapitalYear | null>(null);
 
   protected readonly editingId = signal<string | null>(null);
   protected readonly editType = signal<CapitalMovementType>('DEPOSIT');
@@ -110,6 +121,40 @@ export class CapitalMovementsDialogComponent implements OnInit {
     return movement.type === 'DEPOSIT' ? `+${formatted}` : `−${formatted}`;
   }
 
+  /** Un movimiento con fecha futura todavía no cuenta en el saldo ni en el capital aportado. */
+  protected isScheduled(movement: CapitalMovement): boolean {
+    return new Date(movement.occurredAt).getTime() > Date.now();
+  }
+
+  protected canPrepareOpening(): boolean {
+    const target = this.openingTarget().trim();
+    return this.capitalYear() !== null && target.length > 0 && Number(target) >= 0;
+  }
+
+  /**
+   * Precarga el movimiento que lleva el capital del año al monto escrito.
+   * No guarda nada: el usuario lo revisa y lo registra.
+   * @returns {void}
+   */
+  protected prepareOpening(): void {
+    const capital = this.capitalYear();
+    if (!capital || !this.canPrepareOpening()) {
+      return;
+    }
+    const amount = (Number(this.openingTarget()) - Number(capital.base)).toFixed(moneyDecimals);
+    const difference = Number(amount);
+    if (difference === 0) {
+      this._clearDraft();
+      this.notify.info(`El capital de ${this.openingYear} ya es ese: no hay nada que ajustar`);
+      return;
+    }
+    this.draftType.set(difference > 0 ? 'DEPOSIT' : 'WITHDRAWAL');
+    this.draftAmount.set(amount.replace('-', ''));
+    this.draftDate.set(`${this.openingYear}-01-01`);
+    this.draftNote.set(`Ajuste de capital ${this.openingYear}`);
+    this.openingPrepared = true;
+  }
+
   protected canSubmitDraft(): boolean {
     return this.draftAmount().trim().length > 0 && this.draftDate().length > 0;
   }
@@ -125,12 +170,29 @@ export class CapitalMovementsDialogComponent implements OnInit {
       amount: this.draftAmount().trim(),
       note: this.draftNote().trim() || null,
     };
-    await this.mutate(
+    const saved = await this._mutate(
       () => this.api.post<CapitalMovement>(this.basePath(), dto),
       'Movimiento registrado',
     );
+    if (saved) {
+      this._clearDraft();
+    }
+  }
+
+  /**
+   * Vacía el borrador; tras un ajuste preparado vuelve a la fecha de hoy.
+   * La fecha y el tipo que eligió el usuario se conservan para el siguiente.
+   * @private
+   * @returns {void}
+   */
+  private _clearDraft(): void {
     this.draftAmount.set('');
     this.draftNote.set('');
+    if (this.openingPrepared) {
+      this.draftType.set(defaultType);
+      this.draftDate.set(CapitalMovementsDialogComponent._today());
+      this.openingPrepared = false;
+    }
   }
 
   protected startEdit(movement: CapitalMovement): void {
@@ -157,7 +219,7 @@ export class CapitalMovementsDialogComponent implements OnInit {
       amount: this.editAmount().trim(),
       note: this.editNote().trim() || null,
     };
-    await this.mutate(
+    await this._mutate(
       () => this.api.patch<CapitalMovement>(`${this.basePath()}/${movement.id}`, dto),
       'Movimiento actualizado',
     );
@@ -174,7 +236,7 @@ export class CapitalMovementsDialogComponent implements OnInit {
     if (!ok) {
       return;
     }
-    await this.mutate(
+    await this._mutate(
       () => this.api.delete(`${this.basePath()}/${movement.id}`),
       'Movimiento eliminado',
     );
@@ -187,15 +249,18 @@ export class CapitalMovementsDialogComponent implements OnInit {
   /**
    * Ejecuta una mutación y refresca el historial y los saldos. Centraliza el
    * manejo de error y el toast para no repetirlo en alta, edición y borrado.
+   * @private
    * @param {() => Promise<unknown>} action - Llamada al API
    * @param {string} successMessage - Mensaje del toast al terminar bien
-   * @returns {Promise<void>}
+   * @returns {Promise<boolean>} true si se guardó, aunque falle la recarga
    */
-  private async mutate(action: () => Promise<unknown>, successMessage: string): Promise<void> {
+  private async _mutate(action: () => Promise<unknown>, successMessage: string): Promise<boolean> {
+    let saved = false;
     this.saving.set(true);
     this.errorMessage.set(null);
     try {
       await action();
+      saved = true;
       await Promise.all([this.load(), this.accounts.load()]);
       this.notify.success(successMessage);
     } catch (e) {
@@ -203,16 +268,25 @@ export class CapitalMovementsDialogComponent implements OnInit {
     } finally {
       this.saving.set(false);
     }
+    return saved;
   }
 
   /**
-   * Carga el historial de movimientos de la cuenta.
+   * Carga los movimientos de la cuenta y el capital del año a preparar.
    * @returns {Promise<void>}
    */
   private async load(): Promise<void> {
     this.loading.set(true);
     try {
-      this.movements.set(await this.api.get<CapitalMovement[]>(this.basePath()));
+      const [movements, capitalYear] = await Promise.all([
+        this.api.get<CapitalMovement[]>(this.basePath()),
+        this.api.get<CapitalYear>('insights/capital-year', {
+          accountId: this.data.id,
+          year: this.openingYear,
+        }),
+      ]);
+      this.movements.set(movements);
+      this.capitalYear.set(capitalYear);
     } catch (e) {
       this.errorMessage.set(ApiClient.messageFromError(e));
     } finally {
@@ -222,5 +296,10 @@ export class CapitalMovementsDialogComponent implements OnInit {
 
   private basePath(): string {
     return `accounts/${this.data.id}/movements`;
+  }
+
+  /** Fecha de hoy lista para un `<input type="date">`. */
+  private static _today(): string {
+    return isoToDateInput(new Date().toISOString());
   }
 }

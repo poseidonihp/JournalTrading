@@ -16,6 +16,8 @@ export const MentorDimensionIdEnum = z.enum([
   'DURATION',
   'TRADE_ORDINAL',
   'PRIOR_OUTCOME',
+  'R_RESULT',
+  'MFE_CAPTURE',
 ]);
 export type MentorDimensionId = z.infer<typeof MentorDimensionIdEnum>;
 
@@ -29,19 +31,31 @@ export const mentorDimensionLabels: Record<MentorDimensionId, string> = {
   EXIT_REASON: 'Motivo de salida',
   DIRECTION: 'Dirección',
   INSTRUMENT: 'Instrumento',
-  HOUR: 'Hora (UTC)',
+  HOUR: 'Hora de entrada',
   WEEKDAY: 'Día de la semana',
   CONTRACTS: 'Contratos',
   DURATION: 'Duración',
   TRADE_ORDINAL: 'Orden del día',
   PRIOR_OUTCOME: 'Resultado previo',
+  R_RESULT: 'Resultado en R',
+  MFE_CAPTURE: 'Aprovechamiento del MFE',
 };
+
+/** Trades mínimos para concluir algo de un grupo o de una métrica. */
+export const mentorMinimumSample = 10;
+
+/** Trades mínimos del periodo para juzgar si una regla se cumplió. */
+export const mentorFollowUpMinimumTrades = 5;
 
 /** Bucket de los trades que no aportan una observación válida de esa dimensión. */
 export const mentorUnreviewedBucketKey = 'UNREVIEWED';
 
 export const MentorConfidenceEnum = z.enum(['HIGH', 'MEDIUM', 'LOW']);
 export type MentorConfidence = z.infer<typeof MentorConfidenceEnum>;
+
+/** Señal clara si el rango del neto medio excluye el cero; si no, es un indicio. */
+export const MentorSignalEnum = z.enum(['CLEAR', 'UNCLEAR']);
+export type MentorSignal = z.infer<typeof MentorSignalEnum>;
 
 /** Resultado de la operación anterior del mismo día; nunca acumulativo. */
 export const MentorPriorOutcomeEnum = z.enum([
@@ -77,13 +91,18 @@ export const MentorBucketSchema = z.object({
   sharePct: z.number().nullable(),
   /** Cuánto del P&L absoluto del bucket explica un solo trade; null si es 0. */
   topTradeConcentrationPct: z.number().nullable(),
+  /** Neto medio ± 2 errores estándar; null si no hay muestra para medirlo. */
+  expectancyRange: z.object({ low: z.string(), high: z.string() }).nullable(),
   confidence: MentorConfidenceEnum,
+  /** null en los informes de la versión 1, que no lo calculaban. */
+  signal: MentorSignalEnum.nullable(),
 });
 export type MentorBucket = z.infer<typeof MentorBucketSchema>;
 
 export const MentorDimensionSchema = z.object({
   id: MentorDimensionIdEnum,
   label: z.string(),
+  actionable: z.boolean(),
   buckets: z.array(MentorBucketSchema),
 });
 export type MentorDimension = z.infer<typeof MentorDimensionSchema>;
@@ -116,6 +135,17 @@ export const MentorOverallSchema = z.object({
 });
 export type MentorOverall = z.infer<typeof MentorOverallSchema>;
 
+/** Ventana de la que salen dimensiones, comportamiento, candidatos, series y notas. */
+export const MentorEvidenceSchema = z.object({
+  label: z.string(),
+  from: z.string(),
+  to: z.string(),
+  trades: z.number().int().nonnegative(),
+  netBeforeDataFees: z.string(),
+  previous: MentorOverallSchema.nullable(),
+});
+export type MentorEvidence = z.infer<typeof MentorEvidenceSchema>;
+
 export const MentorBehaviorSchema = z.object({
   overtrading: z.object({
     avgTradesPerDay: z.number(),
@@ -144,6 +174,43 @@ export const MentorBehaviorSchema = z.object({
   }),
 });
 export type MentorBehavior = z.infer<typeof MentorBehaviorSchema>;
+
+/**
+ * Métricas de ejecución. Cada bloque es null sin muestra suficiente: un dato
+ * que falta nunca se convierte en cero.
+ */
+export const MentorExecutionSchema = z.object({
+  /** Trades de la evidencia que aportan cada dato, sobre el total. */
+  coverage: z.object({
+    trades: z.number().int().nonnegative(),
+    withRisk: z.number().int().nonnegative(),
+    withTarget: z.number().int().nonnegative(),
+    withMae: z.number().int().nonnegative(),
+    withMfe: z.number().int().nonnegative(),
+  }),
+  risk: z
+    .object({
+      avgR: z.number(),
+      avgWinR: z.number().nullable(),
+      avgLossR: z.number().nullable(),
+      avgPlannedReward: z.number().nullable(),
+      stopsExceeded: z.number().int().nonnegative(),
+      avgRiskMoney: z.string(),
+      maxRiskMoney: z.string(),
+    })
+    .nullable(),
+  excursion: z
+    .object({
+      winnersCapturePct: z.number().nullable(),
+      avgMaeWinners: z.number().nullable(),
+      avgMaeLosers: z.number().nullable(),
+      /** Perdedores con MFE; null sin muestra de MFE, aunque la haya de MAE. */
+      losers: z.number().int().nonnegative().nullable(),
+      losersOnceGreen: z.number().int().nonnegative().nullable(),
+    })
+    .nullable(),
+});
+export type MentorExecution = z.infer<typeof MentorExecutionSchema>;
 
 export const MentorTradeNoteSchema = z.object({
   tradeId: z.string(),
@@ -198,7 +265,7 @@ export type MentorSourceMix = z.infer<typeof MentorSourceMixSchema>;
 
 /**
  * Contrafáctico determinista por bucket: qué habría quedado sin sus trades.
- * Sólo se listan buckets elegibles (confianza HIGH o MEDIUM y P&L negativo).
+ * Sólo buckets accionables, perdedores y con confianza HIGH o MEDIUM.
  */
 export const MentorEliminateCandidateSchema = z.object({
   dimensionId: MentorDimensionIdEnum,
@@ -207,11 +274,10 @@ export const MentorEliminateCandidateSchema = z.object({
   dimensionLabel: z.string(),
   trades: z.number().int().nonnegative(),
   netBeforeDataFees: z.string(),
-  /** Neto del periodo sin los trades del bucket, antes del fee de data. */
   netWithoutBucket: z.string(),
-  /** netWithoutBucket − overall.netBeforeDataFees. Siempre positivo aquí. */
   delta: z.string(),
   confidence: MentorConfidenceEnum,
+  signal: MentorSignalEnum.nullable(),
 });
 export type MentorEliminateCandidate = z.infer<typeof MentorEliminateCandidateSchema>;
 
@@ -223,6 +289,38 @@ export const MentorPreviousAdviceSchema = z.object({
   focus: z.string(),
 });
 export type MentorPreviousAdvice = z.infer<typeof MentorPreviousAdviceSchema>;
+
+/** Qué pide una regla sobre el grupo que cita: evitarlo, priorizarlo u otra cosa. */
+export const MentorRuleIntentEnum = z.enum(['AVOID', 'PREFER', 'OTHER']);
+export type MentorRuleIntent = z.infer<typeof MentorRuleIntentEnum>;
+
+export const MentorFollowUpStatusEnum = z.enum(['KEPT', 'PARTIAL', 'BROKEN', 'UNKNOWN']);
+export type MentorFollowUpStatus = z.infer<typeof MentorFollowUpStatusEnum>;
+
+/** Peso y resultado de un grupo en uno de los dos momentos comparados. */
+export const MentorFollowUpStatsSchema = z.object({
+  trades: z.number().int().nonnegative(),
+  /** Cuota de los trades de ese momento que cayó en el grupo. */
+  tradesPct: z.number(),
+  netBeforeDataFees: z.string(),
+  expectancy: z.string(),
+});
+export type MentorFollowUpStats = z.infer<typeof MentorFollowUpStatsSchema>;
+
+/** Regla del informe anterior contra lo que pasó después; la IA no la califica. */
+export const MentorFollowUpSchema = z.object({
+  rule: z.string(),
+  intent: MentorRuleIntentEnum,
+  dimensionId: MentorDimensionIdEnum,
+  bucketKey: z.string(),
+  label: z.string(),
+  dimensionLabel: z.string(),
+  before: MentorFollowUpStatsSchema,
+  /** null si en el periodo nadie registró el dato que mide la regla. */
+  after: MentorFollowUpStatsSchema.nullable(),
+  status: MentorFollowUpStatusEnum,
+});
+export type MentorFollowUp = z.infer<typeof MentorFollowUpSchema>;
 
 export const MentorPeriodSchema = z.object({
   label: z.string(),
@@ -244,15 +342,17 @@ export const MentorDigestSchema = z.object({
   /** true si el alcance mezcla monedas distintas: bloquea la generación. */
   mixedCurrencies: z.boolean(),
   overall: MentorOverallSchema,
+  evidence: MentorEvidenceSchema,
   dimensions: z.array(MentorDimensionSchema),
   behavior: MentorBehaviorSchema,
+  execution: MentorExecutionSchema.nullable(),
   eliminateCandidates: z.array(MentorEliminateCandidateSchema),
   daily: z.array(MentorDailySchema),
   monthly: z.array(MentorMonthlySchema),
   notes: MentorNotesSchema,
   sourceMix: MentorSourceMixSchema,
   previousAdvice: MentorPreviousAdviceSchema.nullable(),
-  /** Lo que el journal NO registra, para que el modelo no lo invente. */
+  followUp: z.array(MentorFollowUpSchema),
   dataGaps: z.array(z.string()),
   truncation: z.object({
     daily: z.boolean(),
@@ -261,15 +361,6 @@ export const MentorDigestSchema = z.object({
   }),
 });
 export type MentorDigest = z.infer<typeof MentorDigestSchema>;
-
-/** Lo que el journal no guarda hoy; se envía tal cual dentro del digest. */
-export const mentorDataGaps: readonly string[] = [
-  'No hay precio de entrada ni de salida.',
-  'No hay stop ni target planificados: no existe R-múltiplo ni ratio riesgo/beneficio.',
-  'No hay MAE ni MFE: no se puede medir cuánto se devolvió de un ganador.',
-  'No hay comparación entre lo planeado y lo ejecutado.',
-  'Las horas y los días son UTC, no la hora local del trader.',
-];
 
 // ---------------------------------------------------------------------------
 // Consejo generado por el modelo
@@ -304,6 +395,11 @@ export const MentorStatementStructureSchema = z.object({
   refs: z.array(MentorRefSchema),
 });
 
+/** Regla con su intención, para poder comprobar después si se cumplió. */
+export const MentorRuleStructureSchema = MentorStatementStructureSchema.extend({
+  intent: MentorRuleIntentEnum,
+});
+
 /** Fuga o candidato a eliminar: el bucket es la referencia y aporta las cifras. */
 export const MentorFindingStructureSchema = z.object({
   dimensionId: MentorDimensionIdEnum,
@@ -319,7 +415,7 @@ export const MentorAdviceStructureSchema = z.object({
   diagnosis: MentorStatementStructureSchema,
   leaks: z.array(MentorFindingStructureSchema),
   eliminate: z.array(MentorFindingStructureSchema),
-  rules: z.array(MentorStatementStructureSchema),
+  rules: z.array(MentorRuleStructureSchema),
   focus: MentorStatementStructureSchema,
 });
 export type MentorAdviceStructure = z.infer<typeof MentorAdviceStructureSchema>;
@@ -349,7 +445,7 @@ export const MentorAdviceSchema = z.object({
     .max(mentorAdviceLimits.maxEliminate),
   rules: z
     .array(
-      MentorStatementSchema.extend({
+      MentorRuleStructureSchema.extend({
         text: z.string().min(1).max(mentorAdviceLimits.ruleChars),
       }),
     )
@@ -429,7 +525,7 @@ export const GenerateMentorReportSchema = z.object({
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
   year: z.number().int().min(1900).max(3000).optional(),
-  /** El usuario aceptó que las notas del periodo se envíen al proveedor. */
+  /** El usuario aceptó que las notas de la evidencia se envíen al proveedor. */
   consent: z.literal(true),
 });
 export type GenerateMentorReportDto = z.infer<typeof GenerateMentorReportSchema>;

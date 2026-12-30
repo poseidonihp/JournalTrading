@@ -1,82 +1,82 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import type { Account } from '@journal/shared-types';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import type { CapitalYear } from '@journal/shared-types';
 import { AccountsStore } from '../../core/accounts/accounts.store';
 import { formatUsd } from '../format';
 
 const percentFactor = 100;
 
 /**
- * Resumen del capital de la cuenta seleccionada, o la suma de todas cuando el
- * selector está en «Todas las cuentas». El saldo lo calcula el backend sobre el
- * histórico completo (aportado + neto de trades − fees de data), así que no
- * depende del mes o del año que se esté viendo en el dashboard o en reportes.
- *
- * La variación se mide contra el capital *aportado* (inicial + aportes − retiros),
- * no contra el inicial: así inyectar dinero en agosto sube el saldo sin aparecer
- * como ganancia.
+ * Capital de un año para la cuenta seleccionada, o la suma de todas.
+ * La variación se mide contra apertura + aportes − retiros de ese año, así que
+ * inyectar dinero sube el saldo sin aparecer como ganancia.
  */
 @Component({
   selector: 'journal-capital-summary',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '[style.display]': "scope().length > 0 ? 'block' : 'none'",
+    '[style.display]': "accountCount() > 0 ? 'block' : 'none'",
   },
   templateUrl: './capital-summary.component.html',
   styleUrl: './capital-summary.component.scss',
 })
 export class CapitalSummaryComponent {
+  readonly capital = input.required<CapitalYear>();
+
   private readonly accounts = inject(AccountsStore);
 
   protected readonly formatUsd = formatUsd;
 
-  /** Cuentas que entran en el total: la seleccionada, o todas en modo «ALL». */
-  protected readonly scope = computed<Account[]>(() => {
-    if (this.accounts.selectedId() === 'ALL') {
-      return this.accounts.accounts();
-    }
-    const selected = this.accounts.selected();
-    return selected ? [selected] : [];
+  protected readonly accountCount = computed(() => this.accounts.accounts().length);
+
+  /** Un año pasado muestra el saldo de su cierre; los demás, el de hoy. */
+  protected readonly balanceLabel = computed(() => {
+    const { year } = this.capital();
+    return year < new Date().getFullYear() ? `Capital al cierre de ${year}` : 'Capital actual';
   });
 
-  protected readonly contributed = computed(() => this.sumOf('contributedCapital'));
-  protected readonly current = computed(() => this.sumOf('currentBalance'));
-  protected readonly change = computed(() => this.current() - this.contributed());
+  protected readonly flows = computed(
+    () => Number(this.capital().deposits) - Number(this.capital().withdrawals),
+  );
+  protected readonly flowsLabel = computed(() => CapitalSummaryComponent._signed(this.flows()));
+  protected readonly flowsTooltip = computed(
+    () =>
+      `Aportes ${formatUsd(this.capital().deposits)} · Retiros ${formatUsd(this.capital().withdrawals)}`,
+  );
 
+  protected readonly change = computed(() => Number(this.capital().net));
   protected readonly changeLabel = computed(() => {
-    const change = this.change();
-    const amount = change > 0 ? `+${formatUsd(change)}` : formatUsd(change);
-    const contributed = this.contributed();
-    if (contributed === 0) {
+    const amount = CapitalSummaryComponent._signed(this.change());
+    const base = Number(this.capital().base);
+    if (base === 0) {
       return amount;
     }
-    const percent = (change / contributed) * percentFactor;
+    const percent = (this.change() / base) * percentFactor;
     const sign = percent > 0 ? '+' : '';
     return `${amount} · ${sign}${percent.toFixed(2)}%`;
   });
 
   protected readonly scopeLabel = computed(() => {
-    const scope = this.scope();
+    const { year } = this.capital();
     if (this.accounts.selectedId() !== 'ALL') {
-      return scope[0]?.name ?? '';
+      return `${this.accounts.selected()?.name ?? ''} · ${year}`;
     }
-    return scope.length === 1 ? '1 cuenta' : `${scope.length} cuentas`;
+    const count = this.accountCount();
+    return `${count === 1 ? '1 cuenta' : `${count} cuentas`} · ${year}`;
   });
 
-  protected readonly scopeTooltip =
-    'Capital aportado más el neto de los trades, menos el fee de data cobrado';
-
-  protected readonly contributedTooltip =
-    'Capital inicial más los aportes registrados, menos los retiros';
+  protected readonly balanceTooltip =
+    'Apertura más aportes, menos retiros, más el neto del año después del fee de data';
+  protected readonly openingTooltip = 'Saldo con el que empezó el año';
+  protected readonly changeTooltip = 'Neto del año sobre apertura + aportes − retiros';
 
   /**
-   * Suma un campo decimal de las cuentas en alcance. Los saldos llegan como
-   * string para no perder precisión, así que se convierten aquí y no antes.
+   * Importe en USD con signo explícito cuando es positivo.
    * @private
-   * @param {'contributedCapital' | 'currentBalance'} field - Campo a sumar
-   * @returns {number}
+   * @param {number} value - Importe
+   * @returns {string}
    */
-  private sumOf(field: 'contributedCapital' | 'currentBalance'): number {
-    return this.scope().reduce((total, account) => total + Number(account[field]), 0);
+  private static _signed(value: number): string {
+    return value > 0 ? `+${formatUsd(value)}` : formatUsd(value);
   }
 }

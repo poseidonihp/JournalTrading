@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '../../prisma/client';
-import { mentorUnreviewedBucketKey } from '@journal/shared-types';
+import { mentorAdviceLimits, mentorUnreviewedBucketKey } from '@journal/shared-types';
 import { buildBehavior, buildEliminateCandidates, buildOverall } from './digest.behavior';
 import { buildDimensions } from './digest.dimensions';
 import { confidenceOf } from './digest.segments';
 import { dateKeyUtc, profitFactorOf, winRateOf, zero } from './digest.stats';
-import { resolvePeriod } from './digest.period';
+import { evidenceLabel, resolvePeriod, resolvePreviousRange, resolveRange } from './digest.period';
+import { buildExecution } from './digest.execution';
+import { buildFollowUp, followUpStatus, toPreviousAdvice } from './digest.followup';
+import { buildDataGaps } from './digest.gaps';
+import { upgradeDigest } from './digest.legacy';
 import { enrichTrades } from './digest.trades';
 import { applyContextBudget } from './digest.notes';
 import { clamp, countWords } from './mentor.advice';
-import { adviceJsonSchema } from './mentor.prompt';
+import { digestHash } from './mentor.mapper';
+import { adviceJsonSchema, buildSystemPrompt } from './mentor.prompt';
 
 const dec = (value: string): Prisma.Decimal => new Prisma.Decimal(value);
 
@@ -22,15 +27,18 @@ function row(overrides: {
   net?: string;
   source?: string;
   contracts?: number;
+  direction?: string;
+  prices?: Partial<Record<'entryPrice' | 'plannedStop' | 'plannedTarget' | 'mae' | 'mfe', string>>;
 }): Parameters<typeof enrichTrades>[0][number] {
   const enteredAt = new Date(overrides.enteredAt);
+  const price = (value?: string): Prisma.Decimal | null => (value ? dec(value) : null);
   return {
     id: overrides.id,
     enteredAt,
     exitedAt: new Date(overrides.exitedAt ?? overrides.enteredAt),
     durationSeconds: 120,
     contracts: overrides.contracts ?? 1,
-    direction: 'LONG',
+    direction: overrides.direction ?? 'LONG',
     exitReason: 'TARGET',
     emotion: 'CONFIDENT',
     source: overrides.source ?? 'MANUAL',
@@ -40,6 +48,12 @@ function row(overrides: {
     commission: zero,
     net: dec(overrides.net ?? overrides.points),
     pointsTotal: dec(overrides.points),
+    entryPrice: price(overrides.prices?.entryPrice),
+    plannedStop: price(overrides.prices?.plannedStop),
+    plannedTarget: price(overrides.prices?.plannedTarget),
+    mae: price(overrides.prices?.mae),
+    mfe: price(overrides.prices?.mfe),
+    pointValueSnapshot: dec('2'),
     tradeTypeId: 'tt-1',
     tradeType: { name: 'Breakout' },
     instrumentId: 'in-1',
@@ -172,6 +186,7 @@ describe('buildEliminateCandidates', () => {
       {
         id: 'EMOTION' as const,
         label: 'Emoción',
+        actionable: true,
         buckets: [
           bucket('MISTAKE', '-400', 'HIGH'),
           bucket('CONFIDENT', '900', 'HIGH'),
@@ -186,16 +201,338 @@ describe('buildEliminateCandidates', () => {
     expect(candidates[0]?.delta).toBe('400.00');
   });
 
-  it('descarta el bucket que abarca todo el periodo: eso sería dejar de operar', () => {
+  it('descarta el bucket con la mayoría de los trades: eso sería dejar de operar', () => {
     const dimensions = [
       {
         id: 'INSTRUMENT' as const,
         label: 'Instrumento',
+        actionable: true,
         buckets: [bucket('MNQ', '-400', 'HIGH')],
       },
     ];
-    expect(buildEliminateCandidates(dimensions, '-400.00', 30)).toHaveLength(0);
-    expect(buildEliminateCandidates(dimensions, '-400.00', 31)).toHaveLength(1);
+    const bucketTrades = dimensions[0]?.buckets[0]?.trades ?? 0;
+    const twice = bucketTrades * 2;
+    expect(buildEliminateCandidates(dimensions, '-400.00', bucketTrades)).toHaveLength(0);
+    expect(buildEliminateCandidates(dimensions, '-400.00', twice - 1)).toHaveLength(0);
+    expect(buildEliminateCandidates(dimensions, '-400.00', twice)).toHaveLength(1);
+  });
+
+  it('no propone eliminar lo que sólo se conoce al cerrar el trade', () => {
+    const dimensions = [
+      {
+        id: 'EXIT_REASON' as const,
+        label: 'Motivo de salida',
+        actionable: false,
+        buckets: [bucket('INITIAL_STOP', '-3000', 'HIGH')],
+      },
+    ];
+    expect(buildEliminateCandidates(dimensions, '500.00', 120)).toHaveLength(0);
+  });
+
+  it('pone la señal clara antes que un indicio de mayor impacto', () => {
+    const dimensions = [
+      {
+        id: 'WEEKDAY' as const,
+        label: 'Día',
+        actionable: true,
+        buckets: [
+          bucket('3', '-900', 'HIGH'),
+          { ...bucket('5', '-200', 'HIGH'), signal: 'CLEAR' as const },
+        ],
+      },
+    ];
+    const candidates = buildEliminateCandidates(dimensions, '500.00', 120);
+    expect(candidates.map(candidate => candidate.bucketKey)).toEqual(['5', '3']);
+  });
+});
+
+describe('señal de un bucket', () => {
+  const day = (index: number): string =>
+    `2026-03-${String(index + 1).padStart(2, '0')}T13:00:00.000Z`;
+  const directionOf = (nets: string[]) =>
+    buildDimensions(
+      enrichTrades(
+        nets.map((net, index) => row({ id: `t${index}`, enteredAt: day(index), points: net, net })),
+      ),
+    ).find(dimension => dimension.id === 'DIRECTION')?.buckets[0];
+
+  it('es clara cuando el rango del neto medio excluye el cero', () => {
+    const losing = directionOf(
+      Array.from({ length: 12 }, (_, index) => (index % 2 ? '-50' : '-60')),
+    );
+    expect(losing?.signal).toBe('CLEAR');
+    expect(Number(losing?.expectancyRange?.high)).toBeLessThan(0);
+  });
+
+  it('es un indicio cuando pierde pero el rango cruza el cero', () => {
+    const noisy = directionOf(
+      Array.from({ length: 12 }, (_, index) => (index % 2 ? '90' : '-100')),
+    );
+    expect(Number(noisy?.netBeforeDataFees)).toBeLessThan(0);
+    expect(noisy?.signal).toBe('UNCLEAR');
+  });
+
+  it('nunca es clara sin muestra suficiente', () => {
+    expect(directionOf(['-50', '-50', '-50'])?.signal).toBe('UNCLEAR');
+    expect(directionOf(['-50'])?.expectancyRange).toBeNull();
+  });
+});
+
+describe('ventana de evidencia', () => {
+  it('suma los dos meses anteriores al mes elegido', () => {
+    const previous = resolvePreviousRange({ month: '2026-11' });
+    expect(previous?.gte.toISOString()).toBe('2026-09-01T00:00:00.000Z');
+    expect(previous?.lt).toEqual(resolveRange({ month: '2026-11' })?.gte);
+  });
+
+  it('cruza el cambio de año y lo dice en la etiqueta', () => {
+    const query = { month: '2027-01' };
+    const previous = resolvePreviousRange(query);
+    expect(previous?.gte.toISOString()).toBe('2026-11-01T00:00:00.000Z');
+    expect(previous && evidenceLabel(previous, resolvePeriod(query, []))).toBe('Nov 2026–Ene 2027');
+  });
+
+  it('no amplía un año ni el histórico', () => {
+    expect(resolvePreviousRange({ year: 2026 })).toBeNull();
+    expect(resolvePreviousRange({})).toBeNull();
+  });
+});
+
+describe('buildExecution', () => {
+  const sample = 10;
+  const pointsPerWin = '20';
+  /** Hora distinta del mismo día para cada trade. */
+  const hour = (index: number): string =>
+    `2026-03-02T${String(index + 1).padStart(2, '0')}:00:00.000Z`;
+  type RowOverrides = Partial<Parameters<typeof row>[0]>;
+  const repeat = (count: number, overrides: RowOverrides) =>
+    enrichTrades(
+      Array.from({ length: count }, (_, index) =>
+        row({ id: `t${index}`, enteredAt: hour(index), points: pointsPerWin, ...overrides }),
+      ),
+    );
+
+  it('calcula R en long y en short con el stop del lado correcto', () => {
+    const long = repeat(sample, { prices: { entryPrice: '100', plannedStop: '90' } });
+    const short = repeat(sample, {
+      direction: 'SHORT',
+      prices: { entryPrice: '100', plannedStop: '110', plannedTarget: '70' },
+    });
+    expect(buildExecution(long).risk?.avgR).toBe(2);
+    expect(buildExecution(long).risk?.avgRiskMoney).toBe('20.00');
+    expect(buildExecution(short).risk?.avgR).toBe(2);
+    expect(buildExecution(short).risk?.avgPlannedReward).toBe(3);
+  });
+
+  it('descarta un stop del lado equivocado en vez de invertir el signo', () => {
+    const wrong = buildExecution(
+      repeat(sample, { prices: { entryPrice: '100', plannedStop: '110' } }),
+    );
+    expect(wrong.coverage.withRisk).toBe(0);
+    expect(wrong.risk).toBeNull();
+  });
+
+  it('no da métricas sin muestra y nunca convierte un nulo en cero', () => {
+    const few = buildExecution(
+      repeat(sample - 1, { prices: { entryPrice: '100', plannedStop: '90' } }),
+    );
+    expect(few.coverage.withRisk).toBe(sample - 1);
+    expect(few.risk).toBeNull();
+    expect(few.excursion).toBeNull();
+  });
+
+  it('cuenta los stops excedidos con margen por deslizamiento', () => {
+    const prices = { entryPrice: '100', plannedStop: '90' };
+    expect(buildExecution(repeat(sample, { points: '-10.5', prices })).risk?.stopsExceeded).toBe(0);
+    expect(buildExecution(repeat(sample, { points: '-15', prices })).risk?.stopsExceeded).toBe(
+      sample,
+    );
+  });
+
+  it('mide lo que se quedó de un ganador y los perdedores que iban a favor', () => {
+    const winners = repeat(sample, { prices: { mae: '5', mfe: '40' } });
+    expect(buildExecution(winners).excursion?.winnersCapturePct).toBe(50);
+    const losers = repeat(sample, { points: '-10', prices: { mae: '12', mfe: '15' } });
+    expect(buildExecution(losers).excursion?.losersOnceGreen).toBe(sample);
+  });
+
+  it('mide el MFE sin exigir el MAE, y deja en null lo que falta', () => {
+    const losers = buildExecution(repeat(sample, { points: '-10', prices: { mfe: '15' } }));
+    expect(losers.excursion).toEqual({
+      winnersCapturePct: null,
+      avgMaeWinners: null,
+      avgMaeLosers: null,
+      losers: sample,
+      losersOnceGreen: sample,
+    });
+    const winners = buildExecution(repeat(sample, { prices: { mfe: '40' } }));
+    expect(winners.excursion?.winnersCapturePct).toBe(50);
+  });
+
+  it('mide el MAE sin exigir el MFE, y no cuenta cero perdedores', () => {
+    const { excursion } = buildExecution(repeat(sample, { points: '-10', prices: { mae: '12' } }));
+    expect(excursion).toEqual({
+      winnersCapturePct: null,
+      avgMaeWinners: null,
+      avgMaeLosers: 12,
+      losers: null,
+      losersOnceGreen: null,
+    });
+  });
+
+  it('exige la muestra mínima a cada dato por separado', () => {
+    const both = repeat(sample - 1, { points: '-10', prices: { mae: '12', mfe: '15' } });
+    const onlyMfe = repeat(1, { points: '-10', prices: { mfe: '15' } });
+    const { coverage, excursion } = buildExecution([...both, ...onlyMfe]);
+    expect(coverage).toMatchObject({ withMfe: sample, withMae: sample - 1 });
+    expect(excursion).toMatchObject({ losersOnceGreen: sample, avgMaeLosers: null });
+  });
+
+  it('ignora un MFE menor que lo ganado: es un dato mal cargado', () => {
+    const invalid = buildExecution(repeat(sample, { prices: { mae: '5', mfe: '10' } }));
+    expect(invalid.coverage.withMfe).toBe(0);
+    expect(invalid.excursion).toMatchObject({ winnersCapturePct: null, losers: null });
+  });
+
+  it('agrega sus dimensiones sólo cuando alguien registró el dato', () => {
+    const ids = (trades: ReturnType<typeof repeat>) =>
+      buildDimensions(trades).map(dimension => dimension.id);
+    expect(ids(repeat(1, {}))).not.toContain('R_RESULT');
+    const measured = repeat(1, { prices: { entryPrice: '100', plannedStop: '90' } });
+    expect(ids(measured)).toContain('R_RESULT');
+    expect(ids(measured)).not.toContain('MFE_CAPTURE');
+  });
+});
+
+describe('seguimiento de reglas', () => {
+  const enoughTrades = 10;
+  const fewTrades = 4;
+
+  it('mide una regla de evitar por cuánto cae el peso del grupo', () => {
+    expect(followUpStatus('AVOID', 40, 20, enoughTrades)).toBe('KEPT');
+    expect(followUpStatus('AVOID', 40, 0, enoughTrades)).toBe('KEPT');
+    expect(followUpStatus('AVOID', 40, 30, enoughTrades)).toBe('PARTIAL');
+    expect(followUpStatus('AVOID', 40, 40, enoughTrades)).toBe('BROKEN');
+  });
+
+  it('da por cumplida una prioridad que no baja o que ya es casi todo', () => {
+    expect(followUpStatus('PREFER', 60, 75, enoughTrades)).toBe('KEPT');
+    expect(followUpStatus('PREFER', 98, 92, enoughTrades)).toBe('KEPT');
+    expect(followUpStatus('PREFER', 60, 40, enoughTrades)).toBe('BROKEN');
+  });
+
+  it('deja a medias una prioridad que baja poco, en vez de darla por incumplida', () => {
+    expect(followUpStatus('PREFER', 60, 59.5, enoughTrades)).toBe('PARTIAL');
+    expect(followUpStatus('PREFER', 60, 48, enoughTrades)).toBe('PARTIAL');
+    expect(followUpStatus('PREFER', 60, 47, enoughTrades)).toBe('BROKEN');
+  });
+
+  it('no da veredicto sin muestra ni sin una intención medible', () => {
+    expect(followUpStatus('AVOID', 40, 0, fewTrades)).toBe('UNKNOWN');
+    expect(followUpStatus('OTHER', 40, 0, enoughTrades)).toBe('UNKNOWN');
+  });
+
+  /** 2026-03-02 es lunes: cada índice cae en un día distinto de la misma semana. */
+  const weekday = (index: number): string =>
+    `2026-03-${String(index + 2).padStart(2, '0')}T13:00:00.000Z`;
+  const monday = { dimensionId: 'WEEKDAY' as const, bucketKey: '1' };
+  const previousTrades = enrichTrades([
+    row({ id: 'a', enteredAt: weekday(0), points: '-5', net: '-50' }),
+    row({ id: 'b', enteredAt: weekday(1), points: '5', net: '50' }),
+  ]);
+  const report = (rule: object) => ({
+    id: 'r-1',
+    periodLabel: 'Febrero 2026',
+    digest: { ...digestFixture(), dimensions: buildDimensions(previousTrades) },
+    advice: { diagnosis: { text: 'd' }, rules: [rule], focus: { text: 'f' } },
+  });
+  const current = enrichTrades(
+    Array.from({ length: 5 }, (_, index) =>
+      row({ id: `n${index}`, enteredAt: weekday(1), points: '3', net: '30' }),
+    ),
+  );
+
+  it('compara el grupo citado antes y ahora; si desaparece cuenta cero trades', () => {
+    const rule = { text: 'No operes los lunes.', refs: [monday], intent: 'AVOID' };
+    const [item] = buildFollowUp(report(rule), current);
+    expect(item).toMatchObject({
+      label: 'Lunes',
+      status: 'KEPT',
+      before: { trades: 1, tradesPct: 50, netBeforeDataFees: '-50.00' },
+      after: { trades: 0, tradesPct: 0, netBeforeDataFees: '0.00' },
+    });
+  });
+
+  it('sin el dato en el periodo no muestra una caída a cero', () => {
+    const measured = enrichTrades([
+      row({ id: 'm', enteredAt: weekday(0), points: '5', prices: { mfe: '20' } }),
+    ]);
+    const ref = { dimensionId: 'MFE_CAPTURE' as const, bucketKey: 'LT_50' };
+    const rule = { text: 'Deja correr el trade.', refs: [ref], intent: 'OTHER' };
+    const previous = report(rule);
+    const digest = { ...previous.digest, dimensions: buildDimensions(measured) };
+    const [item] = buildFollowUp({ ...previous, digest }, current);
+    expect(item?.before.trades).toBe(measured.length);
+    expect(item).toMatchObject({ after: null, status: 'UNKNOWN' });
+  });
+
+  it('acepta un informe viejo sin intención y lo deja sin veredicto', () => {
+    const [item] = buildFollowUp(report({ text: 'No operes los lunes.', refs: [monday] }), current);
+    expect(item?.status).toBe('UNKNOWN');
+  });
+
+  it('omite las reglas sin grupo y funciona sin informe anterior', () => {
+    expect(buildFollowUp(report({ text: 'Respira.', refs: [] }), current)).toEqual([]);
+    expect(buildFollowUp(null, current)).toEqual([]);
+    expect(toPreviousAdvice(null)).toBeNull();
+  });
+});
+
+describe('buildDataGaps', () => {
+  it('dice cuántos trades tienen stop en lugar de negar el dato', () => {
+    const trades = enrichTrades([
+      row({
+        id: 'a',
+        enteredAt: '2026-03-02T13:00:00.000Z',
+        points: '4',
+        prices: { entryPrice: '100', plannedStop: '90' },
+      }),
+      row({ id: 'b', enteredAt: '2026-03-02T14:00:00.000Z', points: '4' }),
+    ]);
+    const gaps = buildDataGaps(buildExecution(trades), []).join(' ');
+    expect(gaps).toContain('Sólo 1 de 2 trades tienen entrada y stop planeado');
+    expect(gaps).not.toContain('UTC');
+  });
+
+  it('avisa sólo del recorrido que falta', () => {
+    const covered = {
+      trades: 50,
+      withRisk: 0,
+      withTarget: 0,
+      withMae: 0,
+      withMfe: 50,
+    };
+    const gaps = buildDataGaps({ coverage: covered, risk: null, excursion: null }, []).join(' ');
+    expect(gaps).toContain('Sólo 0 de 50 trades tienen MAE');
+    expect(gaps).not.toContain('trades tienen MFE');
+  });
+});
+
+describe('digestHash', () => {
+  it('ignora la hora de cálculo y cambia con el modelo', () => {
+    const digest = digestFixture();
+    const later = { ...digest, generatedAt: '2027-01-01T00:00:00.000Z' };
+    expect(digestHash(later, 'modelo-a')).toBe(digestHash(digest, 'modelo-a'));
+    expect(digestHash(digest, 'modelo-b')).not.toBe(digestHash(digest, 'modelo-a'));
+  });
+});
+
+describe('upgradeDigest', () => {
+  it('abre un informe de la versión 1 sin inventar señal', () => {
+    const { evidence: _evidence, ...legacy } = { ...digestFixture(), digestVersion: 1 };
+    const upgraded = upgradeDigest(legacy);
+    expect(upgraded.evidence.trades).toBe(legacy.overall.trades);
+    expect(upgraded.dimensions[0]?.buckets[0]?.signal).toBeNull();
   });
 });
 
@@ -255,6 +592,22 @@ describe('normalización del consejo', () => {
   });
 });
 
+describe('buildSystemPrompt', () => {
+  it('pide menos caracteres que el tope para que ninguna frase llegue cortada', () => {
+    const asked = Number(/leaks: máximo \d+, (\d+) caracteres/.exec(buildSystemPrompt())?.[1]);
+    expect(asked).toBeGreaterThan(0);
+    expect(asked).toBeLessThan(mentorAdviceLimits.leakChars);
+  });
+
+  it('compara el mes con los anteriores por tasas, no por totales de distinta duración', () => {
+    const line = buildSystemPrompt()
+      .split('\n')
+      .find(text => text.includes('"evidence.previous" no es null'));
+    expect(line).toContain('"expectancy"');
+    expect(line).toContain('Nunca compares sus totales');
+  });
+});
+
 describe('adviceJsonSchema', () => {
   it('cierra los objetos y exige todas las claves, como pide Structured Outputs', () => {
     const schema = adviceJsonSchema();
@@ -285,6 +638,8 @@ function bucket(
     profitFactor: 1,
     sharePct: 50,
     topTradeConcentrationPct: 10,
+    expectancyRange: null,
+    signal: 'UNCLEAR',
     confidence,
   };
 }
@@ -297,7 +652,7 @@ function digestFixture(): Parameters<typeof applyContextBudget>[0] {
   const dimensions = buildDimensions(trades);
   const overall = buildOverall(trades, zero);
   return {
-    digestVersion: 1,
+    digestVersion: 2,
     generatedAt: '2026-03-03T00:00:00.000Z',
     period: resolvePeriod({}, trades),
     accountIds: ['acc-1'],
@@ -305,9 +660,18 @@ function digestFixture(): Parameters<typeof applyContextBudget>[0] {
     accountLabel: 'Principal',
     currency: 'USD',
     mixedCurrencies: false,
+    evidence: {
+      label: 'Todo el histórico',
+      from: '2026-03-02T13:00:00.000Z',
+      to: '2026-03-02T13:00:00.000Z',
+      trades: overall.trades,
+      netBeforeDataFees: overall.netBeforeDataFees,
+      previous: null,
+    },
     overall,
     dimensions,
     behavior: buildBehavior(trades),
+    execution: null,
     eliminateCandidates: [],
     daily: Array.from({ length: 400 }, (_, index) => ({
       date: `2025-01-${String((index % 28) + 1).padStart(2, '0')}`,
@@ -319,6 +683,7 @@ function digestFixture(): Parameters<typeof applyContextBudget>[0] {
     notes: { trades: [], sessions: [], truncated: false },
     sourceMix: { manual: 1, imported: 0, importedPct: 0 },
     previousAdvice: null,
+    followUp: [],
     dataGaps: [],
     truncation: { daily: false, monthly: false, notes: false },
   };

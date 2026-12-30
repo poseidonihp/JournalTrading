@@ -232,6 +232,10 @@ con varias etapas. Son tamaños relativos, no compromisos de fechas.
 
 ### M12. Aprovechar los datos de ejecución dentro de Mentor Mode
 
+> **Estado (2026-12-30): hecho en parte.** Mentor calcula cobertura, R, riesgo, stops
+> excedidos y aprovechamiento de MAE/MFE. Pendiente: estado de revisión independiente de `source` y
+> revisar el umbral de break-even por instrumento.
+
 **P1 · M/L · Recomendaciones basadas en información disponible.**
 
 - **Evidencia:** [trade.ts](packages/shared-types/src/trade.ts) y Prisma ya contienen `entryPrice`,
@@ -253,6 +257,10 @@ con varias etapas. Son tamaños relativos, no compromisos de fechas.
 
 ### M13. Recuperar informes pendientes y separar consumo de historial
 
+> **Estado (2026-12-30): hecho en parte.** Un `PENDING` abandonado se libera al
+> generar y un `NO_ADVICE` se regenera al configurar la IA. Pendiente: registrar intentos y consumo
+> aparte del historial y manejar conflictos transaccionales.
+
 **P1 · M/L · Operación confiable de Mentor.**
 
 - **Evidencia:** [MentorService](apps/backend/src/modules/mentor/mentor.service.ts) ya reserva con
@@ -266,6 +274,10 @@ con varias etapas. Son tamaños relativos, no compromisos de fechas.
   solicitudes iguales comparten trabajo; borrar un informe no repone cuota ni borra gasto registrado.
 
 ### M14. Validar evidencia, contexto y errores del Mentor
+
+> **Estado (2026-12-30): hecho en parte.** El servidor exige candidatos del digest, descarta
+> fugas con muestra insuficiente y ya no registra cuerpos crudos del proveedor. Pendiente: el tamaño
+> final cuando el Notebook excede el presupuesto y el consentimiento por usuario.
 
 **P1 · M · Calidad verificable del análisis.**
 
@@ -483,6 +495,10 @@ el usuario. **Éxito verificable:** dos payouts y un reset se reflejan en el per
 de reglas no reescribe el historial. Base: [TrackerAccount](packages/shared-types/src/tracker-account.ts).
 
 ### F04. Seguimiento de compromisos del Mentor
+
+> **Estado (2026-12-30): primera versión automática.** El informe compara cada regla del anterior con
+> el periodo y muestra su cumplimiento. Pendiente: aceptar una recomendación, definir una meta y
+> enlazar los trades que la sustentan.
 
 **P2 · M · Dependencias: M12–M14.**
 

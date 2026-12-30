@@ -8,6 +8,8 @@ import {
   findBucket,
   formatPct,
   formatPf,
+  signalClass,
+  signalLabel,
   winRateClass,
 } from './mentor.labels';
 
@@ -41,6 +43,8 @@ export class MentorLeaksComponent {
   protected readonly winRateClass = winRateClass;
   protected readonly confidenceLabel = confidenceLabel;
   protected readonly confidenceClass = confidenceClass;
+  protected readonly signalLabel = signalLabel;
+  protected readonly signalClass = signalClass;
 
   protected readonly rows = computed<ILeakRow[]>(() => {
     const digest = this.digest();

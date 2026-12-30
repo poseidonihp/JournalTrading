@@ -1,17 +1,21 @@
 <div class="capital-card" data-test="div-capital-panel">
   <div class="capital-main">
-    <div class="uplabel">Capital actual</div>
-    <div class="serif capital-value" [title]="scopeTooltip">
-      {{ formatUsd(current()) }}
+    <div class="uplabel">{{ balanceLabel() }}</div>
+    <div class="serif capital-value" [title]="balanceTooltip">
+      {{ formatUsd(capital().closingBalance) }}
     </div>
-    <div class="capital-scope">{{ scopeLabel() }} · todo el histórico</div>
+    <div class="capital-scope">{{ scopeLabel() }}</div>
   </div>
   <div class="capital-stats">
     <div class="capital-stat">
-      <div class="uplabel">Capital aportado</div>
-      <div class="capital-stat-value" [title]="contributedTooltip">
-        {{ formatUsd(contributed()) }}
+      <div class="uplabel">Capital de apertura</div>
+      <div class="capital-stat-value" [title]="openingTooltip">
+        {{ formatUsd(capital().openingBalance) }}
       </div>
+    </div>
+    <div class="capital-stat">
+      <div class="uplabel">Aportes y retiros</div>
+      <div class="capital-stat-value" [title]="flowsTooltip()">{{ flowsLabel() }}</div>
     </div>
     <div class="capital-stat">
       <div class="uplabel">Variación</div>
@@ -19,6 +23,7 @@
         class="capital-stat-value capital-change"
         [class.capital-change-up]="change() > 0"
         [class.capital-change-down]="change() < 0"
+        [title]="changeTooltip"
       >
         {{ changeLabel() }}
       </div>

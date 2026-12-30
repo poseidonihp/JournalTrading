@@ -18,6 +18,9 @@
               <span [class]="confidenceClass(bucket.confidence)">
                 {{ confidenceLabel(bucket.confidence) }}
               </span>
+              @if (bucket.signal; as signal) {
+                <span [class]="signalClass(signal)">{{ signalLabel(signal) }}</span>
+              }
             }
           </div>
           @if (row.bucket; as bucket) {

@@ -25,7 +25,8 @@ export interface IMentorBlocked {
   minTrades?: number;
 }
 
-const consentKey = 'journal:mentorConsent';
+/** Cambiar la clave vuelve a pedir el consentimiento: hazlo si se envían más datos. */
+const consentKey = 'journal:mentorConsent:v2';
 const monthDigits = 2;
 const reportsEndpoint = 'mentor/reports';
 
@@ -166,7 +167,7 @@ export class MentorStore {
     this._report.set(null);
   }
 
-  /** El usuario aceptó que las notas del periodo viajen al proveedor. */
+  /** El usuario aceptó que las notas de la evidencia viajen al proveedor. */
   acceptConsent(): void {
     this._consent.set(true);
     try {

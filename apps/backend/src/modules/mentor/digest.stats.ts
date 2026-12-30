@@ -4,6 +4,10 @@ import { classifyTradeResult, type TradeResult } from '@journal/shared-types';
 export const zero = new Prisma.Decimal(0);
 const oneHundred = 100;
 const twoDecimals = 2;
+/** Errores estándar a cada lado del neto medio; cubre cerca del 95 %. */
+const rangeStandardErrors = 2;
+/** Con un solo trade no hay varianza que medir. */
+const minimumRangeTrades = 2;
 
 /**
  * Trade reducido a lo que necesita el digest. Se lee crudo con Prisma para
@@ -24,6 +28,12 @@ export interface IDigestTrade {
   commission: Prisma.Decimal;
   net: Prisma.Decimal;
   pointsTotal: Prisma.Decimal;
+  entryPrice: Prisma.Decimal | null;
+  plannedStop: Prisma.Decimal | null;
+  plannedTarget: Prisma.Decimal | null;
+  mae: Prisma.Decimal | null;
+  mfe: Prisma.Decimal | null;
+  pointValueSnapshot: Prisma.Decimal;
   tradeTypeId: string;
   tradeTypeName: string;
   instrumentId: string;
@@ -48,6 +58,7 @@ export interface IStatsAccumulator {
   durationSeconds: number;
   maxAbsNet: Prisma.Decimal;
   absNet: Prisma.Decimal;
+  squaredNet: Prisma.Decimal;
 }
 
 export function newAccumulator(): IStatsAccumulator {
@@ -64,6 +75,7 @@ export function newAccumulator(): IStatsAccumulator {
     durationSeconds: 0,
     maxAbsNet: zero,
     absNet: zero,
+    squaredNet: zero,
   };
 }
 
@@ -82,6 +94,7 @@ export function accumulate(acc: IStatsAccumulator, trade: IDigestTrade): void {
   acc.durationSeconds += trade.durationSeconds;
   const abs = trade.net.abs();
   acc.absNet = acc.absNet.plus(abs);
+  acc.squaredNet = acc.squaredNet.plus(trade.net.times(trade.net));
   if (abs.gt(acc.maxAbsNet)) {
     acc.maxAbsNet = abs;
   }
@@ -147,6 +160,24 @@ export function expectancyOf(net: Prisma.Decimal, trades: number): string {
     return money(zero);
   }
   return money(net.div(trades));
+}
+
+/**
+ * Rango plausible del neto medio: media ± 2 errores estándar.
+ * @param {IStatsAccumulator} acc - Acumulador del grupo
+ * @returns {{ low: Prisma.Decimal; high: Prisma.Decimal } | null}
+ */
+export function expectancyRangeOf(
+  acc: IStatsAccumulator,
+): { low: Prisma.Decimal; high: Prisma.Decimal } | null {
+  if (acc.trades < minimumRangeTrades) {
+    return null;
+  }
+  const mean = acc.net.div(acc.trades);
+  const spread = acc.squaredNet.minus(mean.times(mean).times(acc.trades));
+  const variance = Prisma.Decimal.max(spread, zero).div(acc.trades - 1);
+  const margin = variance.div(acc.trades).sqrt().times(rangeStandardErrors);
+  return { low: mean.minus(margin), high: mean.plus(margin) };
 }
 
 /**
